@@ -507,7 +507,34 @@ class ClaudeDashboard {
   // catches anything the menu doesn't cover.
 
   bindKeyboard() {
+    // ── Long-press Shift (2s) to toggle mic ──
+    let shiftTimer = null;
+    let shiftPure = false; // true if no other key pressed while Shift held
+
     document.addEventListener('keydown', (e) => {
+      // Track Shift long-press
+      if (e.key === 'Shift' && !e.repeat) {
+        shiftPure = true;
+        shiftTimer = setTimeout(() => {
+          if (shiftPure) {
+            // 2 second hold — toggle mic
+            if (this.isListening) {
+              this.stopListening();
+            } else {
+              this.startListening();
+            }
+          }
+          shiftTimer = null;
+        }, 2000);
+        return;
+      }
+
+      // Any other key while Shift is held — it's a modifier, not a long-press
+      if (e.shiftKey && e.key !== 'Shift') {
+        shiftPure = false;
+        if (shiftTimer) { clearTimeout(shiftTimer); shiftTimer = null; }
+      }
+
       const mod = e.metaKey || e.ctrlKey;
 
       // Tab / Shift+Tab: cycle between tiles
@@ -552,6 +579,13 @@ class ClaudeDashboard {
           if (idx < this.tileOrder.length) this.setActive(this.tileOrder[idx]);
           return;
         }
+      }
+    }, true);
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') {
+        shiftPure = false;
+        if (shiftTimer) { clearTimeout(shiftTimer); shiftTimer = null; }
       }
     }, true);
   }
