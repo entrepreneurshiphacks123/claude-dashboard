@@ -1,0 +1,17 @@
+{
+  "name": "claude-dashboard",
+  "version": "1.0.0",
+  "description": "Visual tiled terminal dashboard for Claude Code sessions",
+  "main": "main.js",
+  "scripts": {
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true",
+    "start": "electron .",
+    "server": "node server.js"
+  },
+  "dependencies": {
+    "electron": "^33.0.0",
+    "express": "^4.21.0",
+    "node-pty": "^1.0.0",
+    "ws": "^8.18.0"
+  }
+}

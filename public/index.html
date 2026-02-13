@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="toolbar">
+    <div class="toolbar-left">
+      <span class="logo">&#9670; Claude Dashboard</span>
+      <button id="new-session-btn" title="New session (Alt+N)">+</button>
+    </div>
+    <div class="toolbar-center">
+      <span class="shortcut-hint"><kbd>&#8984;N</kbd> new</span>
+      <span class="shortcut-hint"><kbd>Tab</kbd> switch</span>
+      <span class="shortcut-hint"><kbd>&#8984;1-9</kbd> jump</span>
+      <span class="shortcut-hint"><kbd>&#8984;W</kbd> close</span>
+    </div>
+    <div class="toolbar-right">
+      <span id="session-count">0 sessions</span>
+    </div>
+  </div>
+  <div id="grid"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
