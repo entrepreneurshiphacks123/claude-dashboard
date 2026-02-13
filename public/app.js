@@ -15,6 +15,7 @@ class ClaudeDashboard {
 
     this.connect();
     this.bindKeyboard();
+    this.setupVoiceInput();
 
     // "+" button in toolbar
     document.getElementById('new-session-btn').addEventListener('click', () => {
@@ -567,6 +568,109 @@ class ClaudeDashboard {
     if (nextIdx < 0) nextIdx = this.tileOrder.length - 1;
 
     this.setActive(this.tileOrder[nextIdx]);
+  }
+
+  /* ── Voice input ──────────────────────── */
+
+  setupVoiceInput() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      // Hide mic button if not supported
+      document.getElementById('mic-btn').style.display = 'none';
+      return;
+    }
+
+    this.recognition = new SpeechRecognition();
+    this.recognition.continuous = true;
+    this.recognition.interimResults = true;
+    this.recognition.lang = 'en-US';
+    this.isListening = false;
+
+    const micBtn = document.getElementById('mic-btn');
+    const toast = document.getElementById('transcript-toast');
+    const toastText = toast.querySelector('.toast-text');
+    let finalTranscript = '';
+
+    micBtn.addEventListener('click', () => {
+      if (this.isListening) {
+        this.stopListening();
+      } else {
+        this.startListening();
+      }
+    });
+
+    this.recognition.onresult = (event) => {
+      let interim = '';
+      finalTranscript = '';
+
+      for (let i = 0; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) {
+          finalTranscript += result[0].transcript;
+        } else {
+          interim += result[0].transcript;
+        }
+      }
+
+      // Show live transcript in toast
+      toastText.textContent = finalTranscript + (interim ? interim : '');
+      toast.classList.add('visible');
+    };
+
+    this.recognition.onend = () => {
+      // Send final transcript to active tile
+      if (finalTranscript.trim() && this.activeTileId) {
+        const tile = this.tiles.get(this.activeTileId);
+        if (tile && tile.sessionId && this.ws.readyState === WebSocket.OPEN) {
+          const text = finalTranscript.trim();
+          // Type the text then press Enter
+          this.ws.send(JSON.stringify({
+            type: 'input',
+            id: tile.sessionId,
+            data: text + '\r',
+          }));
+        }
+      }
+
+      this.isListening = false;
+      micBtn.classList.remove('listening');
+      toast.querySelector('.toast-label').textContent = 'sent';
+
+      // Hide toast after a moment
+      setTimeout(() => {
+        toast.classList.remove('visible');
+        toast.querySelector('.toast-label').textContent = 'listening';
+        toastText.textContent = '';
+      }, 1500);
+
+      finalTranscript = '';
+    };
+
+    this.recognition.onerror = (event) => {
+      console.warn('[voice] error:', event.error);
+      this.isListening = false;
+      micBtn.classList.remove('listening');
+      toast.classList.remove('visible');
+    };
+  }
+
+  startListening() {
+    if (!this.recognition || !this.activeTileId) return;
+
+    this.isListening = true;
+    document.getElementById('mic-btn').classList.add('listening');
+
+    const toast = document.getElementById('transcript-toast');
+    toast.querySelector('.toast-text').textContent = '';
+    toast.querySelector('.toast-label').textContent = 'listening';
+    toast.classList.add('visible');
+
+    this.recognition.start();
+  }
+
+  stopListening() {
+    if (!this.recognition) return;
+    this.recognition.stop();
   }
 }
 

@@ -97,8 +97,86 @@ html, body {
 }
 
 .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 11px;
   color: var(--text-dim);
+}
+
+/* ── Mic button ─────────────────────────── */
+
+#mic-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+#mic-btn:hover {
+  background: rgba(248, 81, 73, 0.12);
+  border-color: rgba(248, 81, 73, 0.3);
+  color: var(--red);
+}
+
+#mic-btn.listening {
+  background: rgba(248, 81, 73, 0.2);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+#mic-btn.listening .mic-icon {
+  animation: mic-pulse 1s ease-in-out infinite;
+}
+
+.mic-icon {
+  font-size: 10px;
+  line-height: 1;
+}
+
+@keyframes mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ── Transcript toast ───────────────────── */
+
+#transcript-toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--header-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text);
+  max-width: 600px;
+  z-index: 1000;
+  display: none;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+}
+
+#transcript-toast.visible {
+  display: block;
+}
+
+#transcript-toast .toast-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--red);
+  font-weight: 700;
+  margin-bottom: 2px;
 }
 
 /* ── Grid ───────────────────────────────── */

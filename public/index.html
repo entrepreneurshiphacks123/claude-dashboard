@@ -20,10 +20,18 @@
       <span class="shortcut-hint"><kbd>&#8984;W</kbd> close</span>
     </div>
     <div class="toolbar-right">
+      <button id="mic-btn" title="Voice input (sends to active session)">
+        <span class="mic-icon">&#9679;</span>
+        <span class="mic-label">mic</span>
+      </button>
       <span id="session-count">0 sessions</span>
     </div>
   </div>
   <div id="grid"></div>
+  <div id="transcript-toast">
+    <div class="toast-label">listening</div>
+    <div class="toast-text"></div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
