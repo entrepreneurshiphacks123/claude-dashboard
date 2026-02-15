@@ -147,6 +147,36 @@ html, body {
   50% { opacity: 0.3; }
 }
 
+/* ── Settings button ───────────────────── */
+
+#settings-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+  font-size: 14px;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.2s;
+  -webkit-app-region: no-drag;
+}
+
+#settings-btn:hover {
+  background: rgba(88, 166, 255, 0.12);
+  border-color: rgba(88, 166, 255, 0.3);
+  color: var(--blue);
+}
+
+#settings-btn.open {
+  background: rgba(88, 166, 255, 0.2);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
 /* ── Transcript toast ───────────────────── */
 
 #transcript-toast {
@@ -179,13 +209,134 @@ html, body {
   margin-bottom: 2px;
 }
 
+/* ── Footer ─────────────────────────────── */
+
+#footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  background: var(--header-bg);
+  border-top: 1px solid var(--tile-border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  z-index: 50;
+}
+
+#agent-indicators {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.agent-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: all 0.2s;
+}
+
+.agent-indicator.running {
+  color: var(--blue);
+  background: rgba(88, 166, 255, 0.1);
+}
+
+.agent-indicator.needs-input {
+  color: var(--red);
+  background: rgba(248, 81, 73, 0.1);
+}
+
+.agent-indicator.idle {
+  color: var(--green);
+  background: rgba(63, 185, 80, 0.1);
+}
+
+.agent-indicator.exited {
+  opacity: 0.4;
+}
+
+.agent-indicator .indicator-num {
+  font-weight: 700;
+  font-size: 10px;
+  min-width: 14px;
+  text-align: center;
+}
+
+.agent-indicator .indicator-bar {
+  width: 40px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+
+.agent-indicator .indicator-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 30%;
+  background: var(--blue);
+  border-radius: 2px;
+  animation: progress-idle 2s ease-in-out infinite;
+}
+
+.agent-indicator.running .indicator-progress {
+  animation: progress-running 1s ease-in-out infinite;
+  background: var(--blue);
+}
+
+.agent-indicator.needs-input .indicator-progress {
+  animation: progress-pulse 0.8s ease-in-out infinite;
+  background: var(--red);
+  width: 100%;
+}
+
+.agent-indicator.idle .indicator-progress,
+.agent-indicator.exited .indicator-progress {
+  animation: none;
+  width: 100%;
+  opacity: 0.3;
+}
+
+.agent-indicator.exited .indicator-progress {
+  background: var(--text-dim);
+}
+
+.agent-indicator.idle .indicator-progress {
+  background: var(--green);
+}
+
+@keyframes progress-running {
+  0% { left: -30%; }
+  100% { left: 100%; }
+}
+
+@keyframes progress-idle {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.6; }
+}
+
+@keyframes progress-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
 /* ── Grid ───────────────────────────────── */
 
 #grid {
   display: grid;
   gap: var(--grid-gap);
   padding: var(--grid-gap);
-  height: calc(100vh - 38px);
+  height: calc(100vh - 38px - 28px);
   overflow: hidden;
   /* default: single column */
   grid-template-columns: 1fr;
@@ -372,6 +523,42 @@ html, body {
   border-style: dashed !important;
   box-shadow: 0 0 0 1px var(--yellow), 0 0 20px rgba(210, 153, 34, 0.2) !important;
   animation: none !important;
+}
+
+/* ── Resize handles ────────────────────────── */
+
+.resize-handle {
+  position: absolute;
+  z-index: 100;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.resize-handle:hover,
+.resize-handle.active {
+  background: var(--blue);
+}
+
+.resize-handle-col {
+  width: var(--grid-gap);
+  height: 100%;
+  cursor: col-resize;
+}
+
+.resize-handle-row {
+  width: 100%;
+  height: var(--grid-gap);
+  cursor: row-resize;
+}
+
+body.resizing-col,
+body.resizing-col * {
+  cursor: col-resize !important;
+}
+
+body.resizing-row,
+body.resizing-row * {
+  cursor: row-resize !important;
 }
 
 /* ── Empty state ────────────────────────── */
