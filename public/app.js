@@ -170,6 +170,20 @@ class ClaudeDashboard {
     this.tiles.set(tileId, tile);
     this.tileOrder.push(tileId);
 
+    // Apply saved layout position if available
+    const savedLayout = this.loadLayout();
+    if (savedLayout) {
+      const savedTile = savedLayout.tiles.find((_, idx) => idx === this.tileOrder.length - 1);
+      if (savedTile) {
+        tile.gridRow = savedTile.gridRow || 1;
+        tile.gridCol = savedTile.gridCol || 1;
+        tile.rowSpan = savedTile.rowSpan || 1;
+        tile.colSpan = savedTile.colSpan || 1;
+      }
+      if (savedLayout.colSizes) this.colSizes = savedLayout.colSizes;
+      if (savedLayout.rowSizes) this.rowSizes = savedLayout.rowSizes;
+    }
+
     // Create footer indicator
     this.createIndicator(tile);
 
@@ -376,6 +390,7 @@ class ClaudeDashboard {
     }
 
     this.updateLayout();
+    this.saveLayout();
     this.updateSessionCount();
   }
 
@@ -743,6 +758,7 @@ class ClaudeDashboard {
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
       this.createResizeHandles(); // Reposition handles
+      this.saveLayout();
     };
 
     handle.addEventListener('mousedown', (e) => {
@@ -783,6 +799,7 @@ class ClaudeDashboard {
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
       this.createResizeHandles(); // Reposition handles
+      this.saveLayout();
     };
 
     handle.addEventListener('mousedown', (e) => {
@@ -991,8 +1008,31 @@ class ClaudeDashboard {
   }
 
   saveLayout() {
-    // Will implement in later task
-    console.log('[layout] saving layout');
+    const layout = {
+      tiles: this.tileOrder.map(id => {
+        const tile = this.tiles.get(id);
+        return {
+          id,
+          gridRow: tile.gridRow,
+          gridCol: tile.gridCol,
+          rowSpan: tile.rowSpan,
+          colSpan: tile.colSpan,
+        };
+      }),
+      colSizes: this.colSizes,
+      rowSizes: this.rowSizes,
+    };
+
+    localStorage.setItem('claude-dashboard-layout', JSON.stringify(layout));
+  }
+
+  loadLayout() {
+    try {
+      const data = localStorage.getItem('claude-dashboard-layout');
+      return data ? JSON.parse(data) : null;
+    } catch {
+      return null;
+    }
   }
 
   /* ── Voice input ──────────────────────── */
