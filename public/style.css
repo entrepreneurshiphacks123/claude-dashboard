@@ -710,3 +710,8 @@ body.resizing-row * {
   z-index: 100;
   opacity: 0.9;
 }
+
+body.resizing-span,
+body.resizing-span * {
+  cursor: grabbing !important;
+}

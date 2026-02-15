@@ -911,8 +911,52 @@ class ClaudeDashboard {
   }
 
   startSpanResize(tile, opts) {
-    console.log('[resize] start span resize', opts);
-    // Will implement in next task
+    tile.el.classList.add('span-resizing');
+    document.body.classList.add('resizing-span');
+
+    const gridRect = this.gridEl.getBoundingClientRect();
+    const cellWidth = gridRect.width / this.gridCols;
+    const cellHeight = gridRect.height / this.gridRows;
+
+    const onMouseMove = (e) => {
+      const deltaX = e.clientX - opts.startX;
+      const deltaY = e.clientY - opts.startY;
+
+      if (opts.resizeCol) {
+        const colDelta = Math.round(deltaX / cellWidth);
+        const newColSpan = Math.max(1, opts.startColSpan + colDelta);
+        // Limit to grid bounds
+        const maxColSpan = this.gridCols - tile.gridCol + 2; // Allow one column expansion
+        tile.colSpan = Math.min(newColSpan, maxColSpan);
+      }
+
+      if (opts.resizeRow) {
+        const rowDelta = Math.round(deltaY / cellHeight);
+        const newRowSpan = Math.max(1, opts.startRowSpan + rowDelta);
+        const maxRowSpan = this.gridRows - tile.gridRow + 2;
+        tile.rowSpan = Math.min(newRowSpan, maxRowSpan);
+      }
+
+      this.updateLayout();
+    };
+
+    const onMouseUp = () => {
+      tile.el.classList.remove('span-resizing');
+      document.body.classList.remove('resizing-span');
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+
+      // Save layout
+      this.saveLayout();
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }
+
+  saveLayout() {
+    // Will implement in later task
+    console.log('[layout] saving layout');
   }
 
   /* ── Voice input ──────────────────────── */
