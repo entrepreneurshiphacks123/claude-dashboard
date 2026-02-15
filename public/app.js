@@ -12,14 +12,25 @@ class ClaudeDashboard {
 
     this.gridEl = document.getElementById('grid');
     this.sessionCountEl = document.getElementById('session-count');
+    this.indicatorsEl = document.getElementById('agent-indicators');
 
     this.connect();
     this.bindKeyboard();
     this.setupVoiceInput();
+    this.setupSettingsModal();
 
     // "+" button in toolbar
     document.getElementById('new-session-btn').addEventListener('click', () => {
       this.createTile();
+    });
+
+    // Reposition resize handles on window resize
+    window.addEventListener('resize', () => {
+      if (this.resizeTimeout) clearTimeout(this.resizeTimeout);
+      this.resizeTimeout = setTimeout(() => {
+        this.createResizeHandles();
+        this.refitAllTerminals();
+      }, 100);
     });
   }
 
@@ -153,6 +164,9 @@ class ClaudeDashboard {
 
     this.tiles.set(tileId, tile);
     this.tileOrder.push(tileId);
+
+    // Create footer indicator
+    this.createIndicator(tile);
 
     // Wire up events
     this.setupTileEvents(tile);
@@ -297,6 +311,7 @@ class ClaudeDashboard {
     // Clean up
     if (tile.resizeObserver) tile.resizeObserver.disconnect();
     if (tile.statusTimer) clearTimeout(tile.statusTimer);
+    this.removeIndicator(tile);
     tile.term.dispose();
     tile.el.remove();
 
@@ -445,6 +460,9 @@ class ClaudeDashboard {
     };
     badge.textContent = labels[status] || status;
 
+    // Update footer indicator
+    this.updateIndicator(tile);
+
     // Page title notification
     this.updatePageTitle();
   }
@@ -466,27 +484,37 @@ class ClaudeDashboard {
   updateLayout() {
     const count = this.tileOrder.length;
 
+    // Determine grid dimensions
+    let cols, rows;
     if (count <= 1) {
-      this.gridEl.style.gridTemplateColumns = '1fr';
-      this.gridEl.style.gridTemplateRows = '1fr';
+      cols = 1; rows = 1;
     } else if (count === 2) {
-      this.gridEl.style.gridTemplateColumns = '1fr 1fr';
-      this.gridEl.style.gridTemplateRows = '1fr';
+      cols = 2; rows = 1;
     } else if (count <= 4) {
-      this.gridEl.style.gridTemplateColumns = '1fr 1fr';
-      this.gridEl.style.gridTemplateRows = '1fr 1fr';
+      cols = 2; rows = 2;
     } else if (count <= 6) {
-      this.gridEl.style.gridTemplateColumns = '1fr 1fr 1fr';
-      this.gridEl.style.gridTemplateRows = '1fr 1fr';
+      cols = 3; rows = 2;
     } else if (count <= 9) {
-      this.gridEl.style.gridTemplateColumns = '1fr 1fr 1fr';
-      this.gridEl.style.gridTemplateRows = '1fr 1fr 1fr';
+      cols = 3; rows = 3;
     } else {
-      // 4 columns for 10+
-      this.gridEl.style.gridTemplateColumns = 'repeat(4, 1fr)';
-      const rows = Math.ceil(count / 4);
-      this.gridEl.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+      cols = 4;
+      rows = Math.ceil(count / 4);
     }
+
+    // Store grid dimensions for resize handling
+    this.gridCols = cols;
+    this.gridRows = rows;
+
+    // Initialize column/row sizes if not set or dimensions changed
+    if (!this.colSizes || this.colSizes.length !== cols) {
+      this.colSizes = Array(cols).fill(1);
+    }
+    if (!this.rowSizes || this.rowSizes.length !== rows) {
+      this.rowSizes = Array(rows).fill(1);
+    }
+
+    this.applyGridSizes();
+    this.createResizeHandles();
 
     // Refit all terminals after layout change
     requestAnimationFrame(() => {
@@ -496,9 +524,195 @@ class ClaudeDashboard {
     });
   }
 
+  applyGridSizes() {
+    const colTemplate = this.colSizes.map(s => `${s}fr`).join(' ');
+    const rowTemplate = this.rowSizes.map(s => `${s}fr`).join(' ');
+    this.gridEl.style.gridTemplateColumns = colTemplate;
+    this.gridEl.style.gridTemplateRows = rowTemplate;
+  }
+
+  createResizeHandles() {
+    // Remove existing handles
+    document.querySelectorAll('.resize-handle').forEach(h => h.remove());
+
+    // Don't create handles if only 1 tile or not initialized
+    if (!this.gridCols || !this.gridRows || (this.gridCols === 1 && this.gridRows === 1)) {
+      return;
+    }
+
+    const gridRect = this.gridEl.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-gap')) || 6;
+
+    // Calculate column positions
+    const totalColFr = this.colSizes.reduce((a, b) => a + b, 0);
+    const availableWidth = gridRect.width - gap * 2 - gap * (this.gridCols - 1);
+    let colX = gap;
+
+    for (let i = 0; i < this.gridCols - 1; i++) {
+      colX += (this.colSizes[i] / totalColFr) * availableWidth;
+
+      const handle = document.createElement('div');
+      handle.className = 'resize-handle resize-handle-col';
+      handle.style.left = `${colX}px`;
+      handle.style.top = '38px'; // Below toolbar
+      handle.style.height = `calc(100vh - 38px - 28px)`; // Account for footer
+      handle.dataset.colIndex = i;
+
+      this.setupColResizeHandle(handle, i);
+      document.body.appendChild(handle);
+
+      colX += gap;
+    }
+
+    // Calculate row positions
+    const totalRowFr = this.rowSizes.reduce((a, b) => a + b, 0);
+    const availableHeight = gridRect.height - gap * 2 - gap * (this.gridRows - 1);
+    let rowY = 38 + gap; // Below toolbar
+
+    for (let i = 0; i < this.gridRows - 1; i++) {
+      rowY += (this.rowSizes[i] / totalRowFr) * availableHeight;
+
+      const handle = document.createElement('div');
+      handle.className = 'resize-handle resize-handle-row';
+      handle.style.top = `${rowY}px`;
+      handle.style.left = `${gap}px`;
+      handle.style.width = `calc(100vw - ${gap * 2}px)`;
+      handle.dataset.rowIndex = i;
+
+      this.setupRowResizeHandle(handle, i);
+      document.body.appendChild(handle);
+
+      rowY += gap;
+    }
+  }
+
+  setupColResizeHandle(handle, colIndex) {
+    let startX, startSizes;
+
+    const onMouseMove = (e) => {
+      const delta = e.clientX - startX;
+      const gridRect = this.gridEl.getBoundingClientRect();
+      const gap = 6;
+      const availableWidth = gridRect.width - gap * 2 - gap * (this.gridCols - 1);
+      const frPerPx = (startSizes[colIndex] + startSizes[colIndex + 1]) /
+        ((startSizes[colIndex] + startSizes[colIndex + 1]) / (startSizes[0] + startSizes[1]) * availableWidth / this.gridCols * 2);
+
+      const deltaFr = (delta / availableWidth) * (startSizes[colIndex] + startSizes[colIndex + 1]);
+
+      const newLeft = Math.max(0.2, startSizes[colIndex] + deltaFr);
+      const newRight = Math.max(0.2, startSizes[colIndex + 1] - deltaFr);
+
+      this.colSizes[colIndex] = newLeft;
+      this.colSizes[colIndex + 1] = newRight;
+
+      this.applyGridSizes();
+      this.refitAllTerminals();
+    };
+
+    const onMouseUp = () => {
+      document.body.classList.remove('resizing-col');
+      handle.classList.remove('active');
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      this.createResizeHandles(); // Reposition handles
+    };
+
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      startX = e.clientX;
+      startSizes = [...this.colSizes];
+      document.body.classList.add('resizing-col');
+      handle.classList.add('active');
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  }
+
+  setupRowResizeHandle(handle, rowIndex) {
+    let startY, startSizes;
+
+    const onMouseMove = (e) => {
+      const delta = e.clientY - startY;
+      const gridRect = this.gridEl.getBoundingClientRect();
+      const gap = 6;
+      const availableHeight = gridRect.height - gap * 2 - gap * (this.gridRows - 1);
+
+      const deltaFr = (delta / availableHeight) * (startSizes[rowIndex] + startSizes[rowIndex + 1]);
+
+      const newTop = Math.max(0.2, startSizes[rowIndex] + deltaFr);
+      const newBottom = Math.max(0.2, startSizes[rowIndex + 1] - deltaFr);
+
+      this.rowSizes[rowIndex] = newTop;
+      this.rowSizes[rowIndex + 1] = newBottom;
+
+      this.applyGridSizes();
+      this.refitAllTerminals();
+    };
+
+    const onMouseUp = () => {
+      document.body.classList.remove('resizing-row');
+      handle.classList.remove('active');
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      this.createResizeHandles(); // Reposition handles
+    };
+
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      startY = e.clientY;
+      startSizes = [...this.rowSizes];
+      document.body.classList.add('resizing-row');
+      handle.classList.add('active');
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  }
+
+  refitAllTerminals() {
+    for (const tile of this.tiles.values()) {
+      try { tile.fitAddon.fit(); } catch (_) {}
+    }
+  }
+
   updateSessionCount() {
     const count = this.tileOrder.length;
     this.sessionCountEl.textContent = `${count} session${count !== 1 ? 's' : ''}`;
+  }
+
+  /* ── Footer indicators ──────────────────── */
+
+  createIndicator(tile) {
+    const indicator = document.createElement('div');
+    indicator.className = 'agent-indicator connecting';
+    indicator.dataset.tileId = tile.id;
+    indicator.innerHTML = `
+      <span class="indicator-num">${tile.num}</span>
+      <div class="indicator-bar">
+        <div class="indicator-progress"></div>
+      </div>
+    `;
+
+    // Click to focus that tile
+    indicator.addEventListener('click', () => {
+      this.setActive(tile.id);
+    });
+
+    this.indicatorsEl.appendChild(indicator);
+    tile.indicatorEl = indicator;
+  }
+
+  updateIndicator(tile) {
+    if (!tile.indicatorEl) return;
+
+    const indicator = tile.indicatorEl;
+    indicator.className = `agent-indicator ${tile.status}`;
+  }
+
+  removeIndicator(tile) {
+    if (tile.indicatorEl) {
+      tile.indicatorEl.remove();
+      tile.indicatorEl = null;
+    }
   }
 
   /* ── Keyboard shortcuts ───────────────── */
@@ -517,7 +731,7 @@ class ClaudeDashboard {
         shiftPure = true;
         shiftTimer = setTimeout(() => {
           if (shiftPure) {
-            // 2 second hold — toggle mic
+            // 1 second hold — toggle mic
             if (this.isListening) {
               this.stopListening();
             } else {
@@ -525,7 +739,7 @@ class ClaudeDashboard {
             }
           }
           shiftTimer = null;
-        }, 2000);
+        }, 1000);
         return;
       }
 
@@ -705,6 +919,46 @@ class ClaudeDashboard {
   stopListening() {
     if (!this.recognition) return;
     this.recognition.stop();
+  }
+
+  /* ── Settings modal ────────────────────── */
+
+  setupSettingsModal() {
+    const settingsBtn = document.getElementById('settings-btn');
+    const modal = document.getElementById('settings-modal');
+    const closeBtn = modal.querySelector('.modal-close');
+
+    settingsBtn.addEventListener('click', () => {
+      modal.classList.add('visible');
+      settingsBtn.classList.add('open');
+      this.populateMicDropdowns();
+    });
+
+    closeBtn.addEventListener('click', () => {
+      modal.classList.remove('visible');
+      settingsBtn.classList.remove('open');
+    });
+
+    // Close on backdrop click
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        modal.classList.remove('visible');
+        settingsBtn.classList.remove('open');
+      }
+    });
+
+    // Close on Escape
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.classList.contains('visible')) {
+        modal.classList.remove('visible');
+        settingsBtn.classList.remove('open');
+      }
+    });
+  }
+
+  populateMicDropdowns() {
+    // Placeholder - will implement in next task
+    console.log('[settings] populate mic dropdowns');
   }
 }
 
