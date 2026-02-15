@@ -488,45 +488,88 @@ class ClaudeDashboard {
 
   updateLayout() {
     const count = this.tileOrder.length;
+    if (count === 0) return;
 
-    // Determine grid dimensions
-    let cols, rows;
-    if (count <= 1) {
-      cols = 1; rows = 1;
-    } else if (count === 2) {
-      cols = 2; rows = 1;
-    } else if (count <= 4) {
-      cols = 2; rows = 2;
-    } else if (count <= 6) {
-      cols = 3; rows = 2;
-    } else if (count <= 9) {
-      cols = 3; rows = 3;
-    } else {
-      cols = 4;
-      rows = Math.ceil(count / 4);
+    // Calculate grid bounds from tile positions
+    let maxRow = 1;
+    let maxCol = 1;
+
+    for (const tileId of this.tileOrder) {
+      const tile = this.tiles.get(tileId);
+      if (!tile) continue;
+      maxRow = Math.max(maxRow, tile.gridRow + tile.rowSpan - 1);
+      maxCol = Math.max(maxCol, tile.gridCol + tile.colSpan - 1);
     }
 
-    // Store grid dimensions for resize handling
-    this.gridCols = cols;
-    this.gridRows = rows;
-
-    // Initialize column/row sizes if not set or dimensions changed
-    if (!this.colSizes || this.colSizes.length !== cols) {
-      this.colSizes = Array(cols).fill(1);
+    // Auto-assign positions for tiles without explicit placement
+    const occupied = new Set();
+    for (const tileId of this.tileOrder) {
+      const tile = this.tiles.get(tileId);
+      if (!tile) continue;
+      for (let r = tile.gridRow; r < tile.gridRow + tile.rowSpan; r++) {
+        for (let c = tile.gridCol; c < tile.gridCol + tile.colSpan; c++) {
+          occupied.add(`${r},${c}`);
+        }
+      }
     }
-    if (!this.rowSizes || this.rowSizes.length !== rows) {
-      this.rowSizes = Array(rows).fill(1);
+
+    // Default layout: simple grid assignment for new tiles
+    let nextRow = 1, nextCol = 1;
+    for (const tileId of this.tileOrder) {
+      const tile = this.tiles.get(tileId);
+      if (!tile) continue;
+
+      // If tile has default position and overlaps, find next free slot
+      if (tile.gridRow === 1 && tile.gridCol === 1 && occupied.has('1,1') &&
+          this.tileOrder.indexOf(tileId) > 0) {
+        // Find next free cell
+        while (occupied.has(`${nextRow},${nextCol}`)) {
+          nextCol++;
+          if (nextCol > Math.ceil(Math.sqrt(count))) {
+            nextCol = 1;
+            nextRow++;
+          }
+        }
+        tile.gridRow = nextRow;
+        tile.gridCol = nextCol;
+        occupied.add(`${nextRow},${nextCol}`);
+      }
+
+      // Apply CSS grid position
+      tile.el.style.gridRow = `${tile.gridRow} / span ${tile.rowSpan}`;
+      tile.el.style.gridColumn = `${tile.gridCol} / span ${tile.colSpan}`;
+
+      maxRow = Math.max(maxRow, tile.gridRow + tile.rowSpan - 1);
+      maxCol = Math.max(maxCol, tile.gridCol + tile.colSpan - 1);
+    }
+
+    // Set grid template
+    this.gridCols = maxCol;
+    this.gridRows = maxRow;
+
+    if (!this.colSizes || this.colSizes.length !== maxCol) {
+      this.colSizes = Array(maxCol).fill(1);
+    }
+    if (!this.rowSizes || this.rowSizes.length !== maxRow) {
+      this.rowSizes = Array(maxRow).fill(1);
     }
 
     this.applyGridSizes();
     this.createResizeHandles();
+    this.renderEmptyCells();
 
-    // Refit all terminals after layout change
+    // Refit terminals
     requestAnimationFrame(() => {
       for (const tile of this.tiles.values()) {
         try { tile.fitAddon.fit(); } catch (_) {}
       }
     });
+  }
+
+  renderEmptyCells() {
+    // Remove existing empty cells
+    document.querySelectorAll('.empty-cell').forEach(el => el.remove());
+    // Will implement in later task
   }
 
   applyGridSizes() {
