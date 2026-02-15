@@ -954,6 +954,13 @@ class ClaudeDashboard {
         settingsBtn.classList.remove('open');
       }
     });
+
+    // Save on dropdown change
+    const primarySelect = document.getElementById('primary-mic');
+    const fallbackSelect = document.getElementById('fallback-mic');
+
+    primarySelect.addEventListener('change', () => this.saveMicSettings());
+    fallbackSelect.addEventListener('change', () => this.saveMicSettings());
   }
 
   async populateMicDropdowns() {
@@ -1004,6 +1011,18 @@ class ClaudeDashboard {
     } catch {
       return {};
     }
+  }
+
+  saveMicSettings() {
+    const primaryId = document.getElementById('primary-mic').value;
+    const fallbackId = document.getElementById('fallback-mic').value;
+
+    localStorage.setItem('claude-dashboard-mic', JSON.stringify({
+      primaryId,
+      fallbackId,
+    }));
+
+    console.log('[settings] saved mic settings:', { primaryId, fallbackId });
   }
 }
 
