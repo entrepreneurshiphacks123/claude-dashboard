@@ -184,6 +184,33 @@ class ClaudeDashboard {
       if (savedLayout.rowSizes) this.rowSizes = savedLayout.rowSizes;
     }
 
+    // If no saved position, find next available cell
+    if (!savedLayout || this.tileOrder.length > (savedLayout.tiles?.length || 0)) {
+      const occupied = new Set();
+      for (const tid of this.tileOrder) {
+        if (tid === tileId) continue;
+        const t = this.tiles.get(tid);
+        if (!t) continue;
+        for (let r = t.gridRow; r < t.gridRow + t.rowSpan; r++) {
+          for (let c = t.gridCol; c < t.gridCol + t.colSpan; c++) {
+            occupied.add(`${r},${c}`);
+          }
+        }
+      }
+
+      // Find first free cell
+      let placed = false;
+      for (let r = 1; r <= 10 && !placed; r++) {
+        for (let c = 1; c <= 10 && !placed; c++) {
+          if (!occupied.has(`${r},${c}`)) {
+            tile.gridRow = r;
+            tile.gridCol = c;
+            placed = true;
+          }
+        }
+      }
+    }
+
     // Create footer indicator
     this.createIndicator(tile);
 
