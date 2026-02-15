@@ -293,6 +293,50 @@ class ClaudeDashboard {
         this.swapTiles(draggedId, tile.id);
       }
     });
+
+    // ── Edge drag to span ──
+    const EDGE_ZONE = 12; // pixels from edge to trigger resize
+
+    el.addEventListener('mousemove', (e) => {
+      if (tile.status === 'exited') return;
+
+      const rect = el.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const nearRight = rect.width - x < EDGE_ZONE;
+      const nearBottom = rect.height - y < EDGE_ZONE;
+
+      el.classList.toggle('resize-right', nearRight && !nearBottom);
+      el.classList.toggle('resize-bottom', nearBottom && !nearRight);
+      el.classList.toggle('resize-corner', nearRight && nearBottom);
+    });
+
+    el.addEventListener('mouseleave', () => {
+      el.classList.remove('resize-right', 'resize-bottom', 'resize-corner');
+    });
+
+    // Span resize drag
+    el.addEventListener('mousedown', (e) => {
+      const isResizeRight = el.classList.contains('resize-right');
+      const isResizeBottom = el.classList.contains('resize-bottom');
+      const isResizeCorner = el.classList.contains('resize-corner');
+
+      if (!isResizeRight && !isResizeBottom && !isResizeCorner) return;
+      if (e.target.closest('.tile-header')) return; // Don't interfere with drag-reorder
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      this.startSpanResize(tile, {
+        resizeCol: isResizeRight || isResizeCorner,
+        resizeRow: isResizeBottom || isResizeCorner,
+        startX: e.clientX,
+        startY: e.clientY,
+        startColSpan: tile.colSpan,
+        startRowSpan: tile.rowSpan,
+      });
+    });
   }
 
   /* ── Tile management ──────────────────── */
@@ -864,6 +908,11 @@ class ClaudeDashboard {
     if (nextIdx < 0) nextIdx = this.tileOrder.length - 1;
 
     this.setActive(this.tileOrder[nextIdx]);
+  }
+
+  startSpanResize(tile, opts) {
+    console.log('[resize] start span resize', opts);
+    // Will implement in next task
   }
 
   /* ── Voice input ──────────────────────── */

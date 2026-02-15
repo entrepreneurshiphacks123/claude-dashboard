@@ -691,3 +691,22 @@ body.resizing-row * {
   color: var(--text-dim);
   line-height: 1.4;
 }
+
+/* ── Tile edge resize zones ────────────── */
+
+.tile.resize-right {
+  cursor: e-resize;
+}
+
+.tile.resize-bottom {
+  cursor: s-resize;
+}
+
+.tile.resize-corner {
+  cursor: se-resize;
+}
+
+.tile.span-resizing {
+  z-index: 100;
+  opacity: 0.9;
+}
