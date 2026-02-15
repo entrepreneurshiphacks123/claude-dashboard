@@ -715,3 +715,33 @@ body.resizing-span,
 body.resizing-span * {
   cursor: grabbing !important;
 }
+
+/* ── Empty grid cells ──────────────────── */
+
+.empty-cell {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-cell:hover {
+  background: rgba(88, 166, 255, 0.08);
+  border-color: rgba(88, 166, 255, 0.3);
+}
+
+.empty-cell::after {
+  content: '+';
+  font-size: 24px;
+  color: var(--text-dim);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.empty-cell:hover::after {
+  opacity: 0.5;
+}

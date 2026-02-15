@@ -613,7 +613,43 @@ class ClaudeDashboard {
   renderEmptyCells() {
     // Remove existing empty cells
     document.querySelectorAll('.empty-cell').forEach(el => el.remove());
-    // Will implement in later task
+
+    // Build occupancy map
+    const occupied = new Set();
+    for (const tile of this.tiles.values()) {
+      for (let r = tile.gridRow; r < tile.gridRow + tile.rowSpan; r++) {
+        for (let c = tile.gridCol; c < tile.gridCol + tile.colSpan; c++) {
+          occupied.add(`${r},${c}`);
+        }
+      }
+    }
+
+    // Create empty cell placeholders
+    for (let r = 1; r <= this.gridRows; r++) {
+      for (let c = 1; c <= this.gridCols; c++) {
+        if (!occupied.has(`${r},${c}`)) {
+          const emptyCell = document.createElement('div');
+          emptyCell.className = 'empty-cell';
+          emptyCell.style.gridRow = `${r}`;
+          emptyCell.style.gridColumn = `${c}`;
+          emptyCell.dataset.row = r;
+          emptyCell.dataset.col = c;
+
+          // Click to create new tile in this cell
+          emptyCell.addEventListener('click', () => {
+            const tileId = this.createTile();
+            const tile = this.tiles.get(tileId);
+            if (tile) {
+              tile.gridRow = r;
+              tile.gridCol = c;
+              this.updateLayout();
+            }
+          });
+
+          this.gridEl.appendChild(emptyCell);
+        }
+      }
+    }
   }
 
   applyGridSizes() {
