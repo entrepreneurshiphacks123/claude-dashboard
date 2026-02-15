@@ -956,9 +956,54 @@ class ClaudeDashboard {
     });
   }
 
-  populateMicDropdowns() {
-    // Placeholder - will implement in next task
-    console.log('[settings] populate mic dropdowns');
+  async populateMicDropdowns() {
+    const primarySelect = document.getElementById('primary-mic');
+    const fallbackSelect = document.getElementById('fallback-mic');
+
+    try {
+      // Request permission first (needed to get device labels)
+      await navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => stream.getTracks().forEach(t => t.stop()));
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const audioInputs = devices.filter(d => d.kind === 'audioinput');
+
+      // Clear existing options (keep first default option)
+      primarySelect.innerHTML = '<option value="">System Default</option>';
+      fallbackSelect.innerHTML = '<option value="">None</option>';
+
+      // Add device options
+      audioInputs.forEach(device => {
+        const label = device.label || `Microphone ${device.deviceId.slice(0, 8)}`;
+
+        const opt1 = document.createElement('option');
+        opt1.value = device.deviceId;
+        opt1.textContent = label;
+        primarySelect.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = device.deviceId;
+        opt2.textContent = label;
+        fallbackSelect.appendChild(opt2);
+      });
+
+      // Restore saved selections
+      const saved = this.loadMicSettings();
+      if (saved.primaryId) primarySelect.value = saved.primaryId;
+      if (saved.fallbackId) fallbackSelect.value = saved.fallbackId;
+
+    } catch (err) {
+      console.warn('[settings] mic enumeration failed:', err);
+    }
+  }
+
+  loadMicSettings() {
+    try {
+      const data = localStorage.getItem('claude-dashboard-mic');
+      return data ? JSON.parse(data) : {};
+    } catch {
+      return {};
+    }
   }
 }
 
