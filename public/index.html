@@ -39,6 +39,31 @@
     <div class="toast-label">listening</div>
     <div class="toast-text"></div>
   </div>
+  <div id="settings-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span class="modal-title">Audio Settings</span>
+        <button class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <label for="primary-mic">Primary Microphone</label>
+          <select id="primary-mic">
+            <option value="">System Default</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label for="fallback-mic">Fallback Microphone</label>
+          <select id="fallback-mic">
+            <option value="">None</option>
+          </select>
+        </div>
+        <div class="setting-hint">
+          If primary mic is unavailable, fallback will be used automatically.
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
