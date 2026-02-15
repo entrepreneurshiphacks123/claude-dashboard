@@ -902,8 +902,55 @@ class ClaudeDashboard {
     };
   }
 
-  startListening() {
+  async startListening() {
     if (!this.recognition || !this.activeTileId) return;
+
+    const settings = this.loadMicSettings();
+    let deviceId = settings.primaryId || null;
+
+    // Test if primary device is available
+    if (deviceId) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const available = devices.find(d => d.deviceId === deviceId);
+        if (!available) {
+          // Primary unavailable, try fallback
+          if (settings.fallbackId) {
+            deviceId = settings.fallbackId;
+            this.showMicToast('Using fallback mic');
+          } else {
+            deviceId = null; // Use system default
+          }
+        }
+      } catch {
+        deviceId = null;
+      }
+    }
+
+    // Configure audio constraints
+    const constraints = {
+      audio: deviceId ? { deviceId: { exact: deviceId } } : true
+    };
+
+    try {
+      // Get mic stream to verify access (SpeechRecognition uses it internally)
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      stream.getTracks().forEach(t => t.stop());
+    } catch (err) {
+      console.warn('[voice] mic access failed:', err);
+      // Try fallback
+      if (settings.fallbackId && deviceId !== settings.fallbackId) {
+        try {
+          const fallbackStream = await navigator.mediaDevices.getUserMedia({
+            audio: { deviceId: { exact: settings.fallbackId } }
+          });
+          fallbackStream.getTracks().forEach(t => t.stop());
+          this.showMicToast('Using fallback mic');
+        } catch {
+          console.warn('[voice] fallback mic also failed');
+        }
+      }
+    }
 
     this.isListening = true;
     document.getElementById('mic-btn').classList.add('listening');
@@ -914,6 +961,17 @@ class ClaudeDashboard {
     toast.classList.add('visible');
 
     this.recognition.start();
+  }
+
+  showMicToast(message) {
+    const toast = document.getElementById('transcript-toast');
+    toast.querySelector('.toast-label').textContent = message;
+    toast.classList.add('visible');
+    setTimeout(() => {
+      if (!this.isListening) {
+        toast.classList.remove('visible');
+      }
+    }, 2000);
   }
 
   stopListening() {
