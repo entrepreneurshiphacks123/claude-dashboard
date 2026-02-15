@@ -160,6 +160,11 @@ class ClaudeDashboard {
       lastOutputTime: 0,
       statusTimer: null,
       resizeObserver: null,
+      // Grid position
+      gridRow: 1,
+      gridCol: 1,
+      rowSpan: 1,
+      colSpan: 1,
     };
 
     this.tiles.set(tileId, tile);
