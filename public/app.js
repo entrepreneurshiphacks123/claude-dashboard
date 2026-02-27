@@ -10,6 +10,11 @@ class ClaudeDashboard {
     this.ws = null;
     this.tileCounter = 0;
 
+    // Neural cortex visualizer
+    const visContainer = document.getElementById('vis-window');
+    this.visualizer = (typeof NeuralVisualizer !== 'undefined' && visContainer)
+      ? new NeuralVisualizer(visContainer) : null;
+
     this.gridEl = document.getElementById('grid');
     this.sessionCountEl = document.getElementById('session-count');
     this.indicatorsEl = document.getElementById('agent-indicators');
@@ -37,13 +42,6 @@ class ClaudeDashboard {
       });
     });
 
-    // Reposition resize handles on window resize
-    window.addEventListener('resize', () => {
-      if (this.resizeTimeout) clearTimeout(this.resizeTimeout);
-      this.resizeTimeout = setTimeout(() => {
-        this.createResizeHandles();
-      }, 100);
-    });
   }
 
   /* ── WebSocket ────────────────────────── */
@@ -155,59 +153,12 @@ class ClaudeDashboard {
       status: 'connecting',
       lastOutputTime: 0,
       statusTimer: null,
-      resizeObserver: null,
       messageHistory: [],
       historyIndex: -1,
-      // Grid position
-      gridRow: 1,
-      gridCol: 1,
-      rowSpan: 1,
-      colSpan: 1,
     };
 
     this.tiles.set(tileId, tile);
     this.tileOrder.push(tileId);
-
-    // Apply saved layout position if available
-    const savedLayout = this.loadLayout();
-    if (savedLayout) {
-      const savedTile = savedLayout.tiles.find((_, idx) => idx === this.tileOrder.length - 1);
-      if (savedTile) {
-        tile.gridRow = savedTile.gridRow || 1;
-        tile.gridCol = savedTile.gridCol || 1;
-        tile.rowSpan = savedTile.rowSpan || 1;
-        tile.colSpan = savedTile.colSpan || 1;
-      }
-      if (savedLayout.colSizes) this.colSizes = savedLayout.colSizes;
-      if (savedLayout.rowSizes) this.rowSizes = savedLayout.rowSizes;
-    }
-
-    // If no saved position, find next available cell
-    if (!savedLayout || this.tileOrder.length > (savedLayout.tiles?.length || 0)) {
-      const occupied = new Set();
-      for (const tid of this.tileOrder) {
-        if (tid === tileId) continue;
-        const t = this.tiles.get(tid);
-        if (!t) continue;
-        for (let r = t.gridRow; r < t.gridRow + t.rowSpan; r++) {
-          for (let c = t.gridCol; c < t.gridCol + t.colSpan; c++) {
-            occupied.add(`${r},${c}`);
-          }
-        }
-      }
-
-      // Find first free cell
-      let placed = false;
-      for (let r = 1; r <= 10 && !placed; r++) {
-        for (let c = 1; c <= 10 && !placed; c++) {
-          if (!occupied.has(`${r},${c}`)) {
-            tile.gridRow = r;
-            tile.gridCol = c;
-            placed = true;
-          }
-        }
-      }
-    }
 
     // Create footer indicator
     this.createIndicator(tile);
@@ -257,6 +208,12 @@ class ClaudeDashboard {
     this.setActive(tileId);
     this.updateLayout();
     this.updateSessionCount();
+
+    // Add visualizer region + dismiss welcome
+    if (this.visualizer) {
+      this.visualizer.dismissWelcome();
+      this.visualizer.addRegion(tileId);
+    }
 
     // Request session from server
     if (this.ws.readyState === WebSocket.OPEN) {
@@ -327,50 +284,6 @@ class ClaudeDashboard {
       }
     });
 
-    // ── Edge drag to span ──
-    const EDGE_ZONE = 12; // pixels from edge to trigger resize
-
-    el.addEventListener('mousemove', (e) => {
-      if (tile.status === 'exited') return;
-
-      const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-
-      const nearRight = rect.width - x < EDGE_ZONE;
-      const nearBottom = rect.height - y < EDGE_ZONE;
-
-      el.classList.toggle('resize-right', nearRight && !nearBottom);
-      el.classList.toggle('resize-bottom', nearBottom && !nearRight);
-      el.classList.toggle('resize-corner', nearRight && nearBottom);
-    });
-
-    el.addEventListener('mouseleave', () => {
-      el.classList.remove('resize-right', 'resize-bottom', 'resize-corner');
-    });
-
-    // Span resize drag
-    el.addEventListener('mousedown', (e) => {
-      const isResizeRight = el.classList.contains('resize-right');
-      const isResizeBottom = el.classList.contains('resize-bottom');
-      const isResizeCorner = el.classList.contains('resize-corner');
-
-      if (!isResizeRight && !isResizeBottom && !isResizeCorner) return;
-      if (e.target.closest('.tile-header')) return; // Don't interfere with drag-reorder
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      this.startSpanResize(tile, {
-        resizeCol: isResizeRight || isResizeCorner,
-        resizeRow: isResizeBottom || isResizeCorner,
-        startX: e.clientX,
-        startY: e.clientY,
-        startColSpan: tile.colSpan,
-        startRowSpan: tile.rowSpan,
-      });
-    });
-
     // ── Smart auto-scroll ──
     const scrollContainer = tile.el.querySelector('.tile-body');
     const jumpBtn = tile.el.querySelector('.scroll-to-bottom');
@@ -416,10 +329,14 @@ class ClaudeDashboard {
     }
 
     // Clean up
-    if (tile.resizeObserver) tile.resizeObserver.disconnect();
     if (tile.statusTimer) clearTimeout(tile.statusTimer);
     this.removeIndicator(tile);
     tile.el.remove();
+
+    // Remove visualizer region
+    if (this.visualizer) {
+      this.visualizer.removeRegion(tileId);
+    }
 
     this.tiles.delete(tileId);
     this.tileOrder = this.tileOrder.filter(id => id !== tileId);
@@ -548,6 +465,11 @@ class ClaudeDashboard {
     // Update footer indicator
     this.updateIndicator(tile);
 
+    // Update visualizer
+    if (this.visualizer) {
+      this.visualizer.setRegionState(tile.id, status);
+    }
+
     // Page title notification
     this.updatePageTitle();
   }
@@ -567,352 +489,8 @@ class ClaudeDashboard {
   /* ── Layout ───────────────────────────── */
 
   updateLayout() {
-    const count = this.tileOrder.length;
-    if (count === 0) return;
-
-    // Calculate grid bounds from tile positions
-    let maxRow = 1;
-    let maxCol = 1;
-
-    for (const tileId of this.tileOrder) {
-      const tile = this.tiles.get(tileId);
-      if (!tile) continue;
-      maxRow = Math.max(maxRow, tile.gridRow + tile.rowSpan - 1);
-      maxCol = Math.max(maxCol, tile.gridCol + tile.colSpan - 1);
-    }
-
-    // Auto-assign positions for tiles without explicit placement
-    const occupied = new Set();
-    for (const tileId of this.tileOrder) {
-      const tile = this.tiles.get(tileId);
-      if (!tile) continue;
-      for (let r = tile.gridRow; r < tile.gridRow + tile.rowSpan; r++) {
-        for (let c = tile.gridCol; c < tile.gridCol + tile.colSpan; c++) {
-          occupied.add(`${r},${c}`);
-        }
-      }
-    }
-
-    // Default layout: simple grid assignment for new tiles
-    let nextRow = 1, nextCol = 1;
-    for (const tileId of this.tileOrder) {
-      const tile = this.tiles.get(tileId);
-      if (!tile) continue;
-
-      // If tile has default position and overlaps, find next free slot
-      if (tile.gridRow === 1 && tile.gridCol === 1 && occupied.has('1,1') &&
-          this.tileOrder.indexOf(tileId) > 0) {
-        // Find next free cell
-        while (occupied.has(`${nextRow},${nextCol}`)) {
-          nextCol++;
-          if (nextCol > Math.ceil(Math.sqrt(count))) {
-            nextCol = 1;
-            nextRow++;
-          }
-        }
-        tile.gridRow = nextRow;
-        tile.gridCol = nextCol;
-        occupied.add(`${nextRow},${nextCol}`);
-      }
-
-      // Apply CSS grid position
-      tile.el.style.gridRow = `${tile.gridRow} / span ${tile.rowSpan}`;
-      tile.el.style.gridColumn = `${tile.gridCol} / span ${tile.colSpan}`;
-
-      maxRow = Math.max(maxRow, tile.gridRow + tile.rowSpan - 1);
-      maxCol = Math.max(maxCol, tile.gridCol + tile.colSpan - 1);
-    }
-
-    // Set grid template
-    this.gridCols = maxCol;
-    this.gridRows = maxRow;
-
-    if (!this.colSizes || this.colSizes.length !== maxCol) {
-      this.colSizes = Array(maxCol).fill(1);
-    }
-    if (!this.rowSizes || this.rowSizes.length !== maxRow) {
-      this.rowSizes = Array(maxRow).fill(1);
-    }
-
-    this.applyGridSizes();
-    this.createResizeHandles();
-    this.renderEmptyCells();
-  }
-
-  renderEmptyCells() {
-    // Remove existing empty cells
-    document.querySelectorAll('.empty-cell').forEach(el => el.remove());
-
-    // Build occupancy map
-    const occupied = new Set();
-    for (const tile of this.tiles.values()) {
-      for (let r = tile.gridRow; r < tile.gridRow + tile.rowSpan; r++) {
-        for (let c = tile.gridCol; c < tile.gridCol + tile.colSpan; c++) {
-          occupied.add(`${r},${c}`);
-        }
-      }
-    }
-
-    // Create empty cell placeholders
-    // Include one extra row/col for expansion
-    const maxDisplayRows = Math.max(this.gridRows, 1) + 1;
-    const maxDisplayCols = Math.max(this.gridCols, 1) + 1;
-
-    for (let r = 1; r <= maxDisplayRows; r++) {
-      for (let c = 1; c <= maxDisplayCols; c++) {
-        if (!occupied.has(`${r},${c}`)) {
-          const emptyCell = document.createElement('div');
-          const isExpansionZone = r > this.gridRows || c > this.gridCols;
-          emptyCell.className = 'empty-cell' + (isExpansionZone ? ' expand-zone' : '');
-          emptyCell.style.gridRow = `${r}`;
-          emptyCell.style.gridColumn = `${c}`;
-          emptyCell.dataset.row = r;
-          emptyCell.dataset.col = c;
-
-          // Click to create new tile in this cell
-          emptyCell.addEventListener('click', () => {
-            const tileId = this.createTile();
-            const tile = this.tiles.get(tileId);
-            if (tile) {
-              tile.gridRow = r;
-              tile.gridCol = c;
-              this.updateLayout();
-            }
-          });
-
-          // ── Drop tile onto empty cell to move it ──
-          emptyCell.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            emptyCell.classList.add('drag-over');
-          });
-
-          emptyCell.addEventListener('dragleave', (e) => {
-            if (!emptyCell.contains(e.relatedTarget)) {
-              emptyCell.classList.remove('drag-over');
-            }
-          });
-
-          emptyCell.addEventListener('drop', (e) => {
-            e.preventDefault();
-            emptyCell.classList.remove('drag-over');
-            const draggedId = e.dataTransfer.getData('text/plain');
-            if (draggedId) {
-              this.moveTileToCell(draggedId, r, c);
-            }
-          });
-
-          this.gridEl.appendChild(emptyCell);
-        }
-      }
-    }
-  }
-
-  moveTileToCell(tileId, row, col) {
-    const tile = this.tiles.get(tileId);
-    if (!tile) return;
-
-    // Move tile to new position
-    tile.gridRow = row;
-    tile.gridCol = col;
-
-    // Reset span if moving to a single cell
-    // (user can expand again if needed)
-    tile.rowSpan = 1;
-    tile.colSpan = 1;
-
-    this.updateLayout();
+    // Tiles auto-flow via CSS grid — just save order
     this.saveLayout();
-    this.setActive(tileId);
-  }
-
-  applyGridSizes() {
-    // Main grid tracks
-    const colTemplate = this.colSizes.map(s => `${s}fr`).join(' ');
-    const rowTemplate = this.rowSizes.map(s => `${s}fr`).join(' ');
-
-    // Add expansion zone (smaller track for dropping into new row/col)
-    const expandSize = 'minmax(24px, 0.15fr)';
-    this.gridEl.style.gridTemplateColumns = colTemplate + ' ' + expandSize;
-    this.gridEl.style.gridTemplateRows = rowTemplate + ' ' + expandSize;
-  }
-
-  createResizeHandles() {
-    // Remove existing handles
-    document.querySelectorAll('.resize-handle').forEach(h => h.remove());
-
-    // Don't create handles if only 1 tile or not initialized
-    if (!this.gridCols || !this.gridRows || (this.gridCols === 1 && this.gridRows === 1)) {
-      return;
-    }
-
-    const gridRect = this.gridEl.getBoundingClientRect();
-    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-gap')) || 6;
-
-    // Calculate column positions - account for grid's left offset
-    const totalColFr = this.colSizes.reduce((a, b) => a + b, 0);
-    const availableWidth = gridRect.width - gap * 2 - gap * (this.gridCols - 1);
-    let colX = gridRect.left + gap;
-
-    for (let i = 0; i < this.gridCols - 1; i++) {
-      colX += (this.colSizes[i] / totalColFr) * availableWidth;
-
-      const handle = document.createElement('div');
-      handle.className = 'resize-handle resize-handle-col';
-      handle.style.left = `${colX}px`;
-      handle.style.top = `${gridRect.top}px`;
-      handle.style.height = `${gridRect.height}px`;
-      handle.dataset.colIndex = i;
-
-      this.setupColResizeHandle(handle, i);
-      document.body.appendChild(handle);
-
-      colX += gap;
-    }
-
-    // Calculate row positions - account for grid's top offset
-    const totalRowFr = this.rowSizes.reduce((a, b) => a + b, 0);
-    const availableHeight = gridRect.height - gap * 2 - gap * (this.gridRows - 1);
-    let rowY = gridRect.top + gap;
-
-    for (let i = 0; i < this.gridRows - 1; i++) {
-      rowY += (this.rowSizes[i] / totalRowFr) * availableHeight;
-
-      const handle = document.createElement('div');
-      handle.className = 'resize-handle resize-handle-row';
-      handle.style.top = `${rowY}px`;
-      handle.style.left = `${gridRect.left + gap}px`;
-      handle.style.width = `${gridRect.width - gap * 2}px`;
-      handle.dataset.rowIndex = i;
-
-      this.setupRowResizeHandle(handle, i);
-      document.body.appendChild(handle);
-
-      rowY += gap;
-    }
-  }
-
-  setupColResizeHandle(handle, colIndex) {
-    let startX, startSizes, rafId, lastDelta;
-
-    const onMouseMove = (e) => {
-      e.preventDefault();
-      const delta = e.clientX - startX;
-
-      // Skip if delta hasn't changed enough (reduces jitter)
-      if (lastDelta !== undefined && Math.abs(delta - lastDelta) < 2) return;
-      lastDelta = delta;
-
-      // Throttle updates with requestAnimationFrame
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-
-        const gridRect = this.gridEl.getBoundingClientRect();
-        const gap = 6;
-        const availableWidth = gridRect.width - gap * 2 - gap * (this.gridCols - 1);
-
-        const leftSize = startSizes[colIndex] || 1;
-        const rightSize = startSizes[colIndex + 1] || 1;
-        const totalSize = leftSize + rightSize;
-
-        // Convert pixel delta to fr units
-        const deltaFr = (delta / availableWidth) * totalSize;
-
-        const newLeft = Math.max(0.15, Math.min(totalSize - 0.15, leftSize + deltaFr));
-        const newRight = totalSize - newLeft;
-
-        this.colSizes[colIndex] = newLeft;
-        if (colIndex + 1 < this.colSizes.length) {
-          this.colSizes[colIndex + 1] = newRight;
-        }
-
-        this.applyGridSizes();
-      });
-    };
-
-    const onMouseUp = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      document.body.classList.remove('resizing-col');
-      handle.classList.remove('active');
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      this.createResizeHandles();
-      this.saveLayout();
-    };
-
-    handle.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      startX = e.clientX;
-      startSizes = [...this.colSizes];
-      lastDelta = undefined;
-      document.body.classList.add('resizing-col');
-      handle.classList.add('active');
-      document.addEventListener('mousemove', onMouseMove);
-      document.addEventListener('mouseup', onMouseUp);
-    });
-  }
-
-  setupRowResizeHandle(handle, rowIndex) {
-    let startY, startSizes, rafId, lastDelta;
-
-    const onMouseMove = (e) => {
-      e.preventDefault();
-      const delta = e.clientY - startY;
-
-      // Skip if delta hasn't changed enough
-      if (lastDelta !== undefined && Math.abs(delta - lastDelta) < 2) return;
-      lastDelta = delta;
-
-      // Throttle with requestAnimationFrame
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-
-        const gridRect = this.gridEl.getBoundingClientRect();
-        const gap = 6;
-        const availableHeight = gridRect.height - gap * 2 - gap * (this.gridRows - 1);
-
-        const topSize = startSizes[rowIndex] || 1;
-        const bottomSize = startSizes[rowIndex + 1] || 1;
-        const totalSize = topSize + bottomSize;
-
-        const deltaFr = (delta / availableHeight) * totalSize;
-
-        const newTop = Math.max(0.15, Math.min(totalSize - 0.15, topSize + deltaFr));
-        const newBottom = totalSize - newTop;
-
-        this.rowSizes[rowIndex] = newTop;
-        if (rowIndex + 1 < this.rowSizes.length) {
-          this.rowSizes[rowIndex + 1] = newBottom;
-        }
-
-        this.applyGridSizes();
-      });
-    };
-
-    const onMouseUp = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      document.body.classList.remove('resizing-row');
-      handle.classList.remove('active');
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      this.createResizeHandles();
-      this.saveLayout();
-    };
-
-    handle.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      startY = e.clientY;
-      startSizes = [...this.rowSizes];
-      lastDelta = undefined;
-      document.body.classList.add('resizing-row');
-      handle.classList.add('active');
-      document.addEventListener('mousemove', onMouseMove);
-      document.addEventListener('mouseup', onMouseUp);
-    });
   }
 
   updateSessionCount() {
@@ -1059,66 +637,8 @@ class ClaudeDashboard {
     this.setActive(this.tileOrder[nextIdx]);
   }
 
-  startSpanResize(tile, opts) {
-    tile.el.classList.add('span-resizing');
-    document.body.classList.add('resizing-span');
-
-    const gridRect = this.gridEl.getBoundingClientRect();
-    const cellWidth = gridRect.width / this.gridCols;
-    const cellHeight = gridRect.height / this.gridRows;
-
-    const onMouseMove = (e) => {
-      const deltaX = e.clientX - opts.startX;
-      const deltaY = e.clientY - opts.startY;
-
-      if (opts.resizeCol) {
-        const colDelta = Math.round(deltaX / cellWidth);
-        const newColSpan = Math.max(1, opts.startColSpan + colDelta);
-        // Limit to grid bounds
-        const maxColSpan = this.gridCols - tile.gridCol + 2; // Allow one column expansion
-        tile.colSpan = Math.min(newColSpan, maxColSpan);
-      }
-
-      if (opts.resizeRow) {
-        const rowDelta = Math.round(deltaY / cellHeight);
-        const newRowSpan = Math.max(1, opts.startRowSpan + rowDelta);
-        const maxRowSpan = this.gridRows - tile.gridRow + 2;
-        tile.rowSpan = Math.min(newRowSpan, maxRowSpan);
-      }
-
-      this.updateLayout();
-    };
-
-    const onMouseUp = () => {
-      tile.el.classList.remove('span-resizing');
-      document.body.classList.remove('resizing-span');
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-
-      // Save layout
-      this.saveLayout();
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }
-
   saveLayout() {
-    const layout = {
-      tiles: this.tileOrder.map(id => {
-        const tile = this.tiles.get(id);
-        return {
-          id,
-          gridRow: tile.gridRow,
-          gridCol: tile.gridCol,
-          rowSpan: tile.rowSpan,
-          colSpan: tile.colSpan,
-        };
-      }),
-      colSizes: this.colSizes,
-      rowSizes: this.rowSizes,
-    };
-
+    const layout = { tileOrder: [...this.tileOrder] };
     localStorage.setItem('claude-dashboard-layout', JSON.stringify(layout));
   }
 

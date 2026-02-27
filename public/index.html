@@ -4,10 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Claude Dashboard</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@200;300;400;600&family=Share+Tech+Mono&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Dashboard UI -->
   <div id="toolbar">
     <div class="toolbar-left">
       <span class="logo">&#9670; Claude Dashboard</span>
@@ -34,6 +36,46 @@
       <span id="session-count">0 sessions</span>
     </div>
   </div>
+
+  <!-- Visualizer window -->
+  <div id="vis-window">
+    <div class="vis-overlay vis-vignette"></div>
+    <div class="vis-overlay vis-scanlines"></div>
+    <div class="vis-depth-ring"></div>
+    <div class="vis-depth-ring"></div>
+    <div class="vis-depth-ring"></div>
+
+    <!-- Welcome sequence -->
+    <div id="vis-welcome">
+      <span class="vis-welcome-text">WELCOME BACK STEVEN</span>
+    </div>
+
+    <!-- HUD -->
+    <div class="vis-hud vis-hud-left">
+      <div class="vis-hud-label">Cortex</div>
+      <div class="vis-hud-value vis-hud-state">
+        <span class="vis-state-dot" id="vis-dot"></span>
+        <span id="vis-state">IDLE</span>
+      </div>
+      <div class="vis-hud-row">
+        <span class="vis-hud-label">Neurons</span>
+        <span class="vis-hud-value" id="vis-neurons">0</span>
+      </div>
+      <div class="vis-hud-row">
+        <span class="vis-hud-label">Synapses</span>
+        <span class="vis-hud-value" id="vis-synapses">0</span>
+      </div>
+    </div>
+
+    <div class="vis-tags" id="vis-tags"></div>
+
+    <div class="vis-meter">
+      <div class="vis-meter-track">
+        <div class="vis-meter-fill" id="vis-meter-fill"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="grid"></div>
   <div id="footer">
     <div id="agent-indicators"></div>
@@ -68,9 +110,11 @@
     </div>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js"></script>
+  <script src="visualizer.js"></script>
   <script src="block-renderer.js"></script>
   <script src="app.js"></script>
 </body>
