@@ -1,7 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const pty = require('node-pty');
+const { spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
 
@@ -40,41 +40,77 @@ wss.on('connection', (ws) => {
       case 'create': {
         sessionCounter++;
         const id = `s${sessionCounter}`;
-        const cols = msg.cols || 80;
-        const rows = msg.rows || 24;
         const cwd = msg.cwd || os.homedir();
 
         try {
-          const shell = pty.spawn(claudePath, [], {
-            name: 'xterm-256color',
-            cols,
-            rows,
+          const child = spawn(claudePath, [
+            '-p',
+            '--input-format', 'stream-json',
+            '--output-format', 'stream-json',
+            '--include-partial-messages',
+            '--verbose',
+          ], {
             cwd,
             env: {
               ...process.env,
-              TERM: 'xterm-256color',
+              CLAUDECODE: undefined, // Unset nesting protection
               PATH: `${os.homedir()}/.local/bin:${process.env.PATH}`,
             },
+            stdio: ['pipe', 'pipe', 'pipe'],
           });
 
-          const session = { shell, ws, id };
+          const session = {
+            child,
+            ws,
+            id,
+            buffer: '', // NDJSON line buffer for stdout
+            sessionId: null, // Claude's session_id from init event
+          };
           sessions.set(id, session);
 
-          shell.onData((data) => {
-            try {
-              ws.send(JSON.stringify({ type: 'output', id, data }));
-            } catch (e) {}
+          child.stdout.on('data', (chunk) => {
+            session.buffer += chunk.toString();
+            const lines = session.buffer.split('\n');
+            session.buffer = lines.pop(); // Keep incomplete last line
+
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              try {
+                const event = JSON.parse(line);
+
+                // Skip noisy hook events
+                if (event.type === 'system' && (event.subtype === 'hook_started' || event.subtype === 'hook_response')) {
+                  continue;
+                }
+
+                // Capture session_id from init
+                if (event.type === 'system' && event.subtype === 'init') {
+                  session.sessionId = event.session_id;
+                }
+
+                // Forward to frontend
+                ws.send(JSON.stringify({ type: 'event', id, event }));
+              } catch (e) {
+                // Non-JSON line — ignore
+              }
+            }
           });
 
-          shell.onExit(({ exitCode }) => {
+          child.stderr.on('data', (chunk) => {
+            // Log but don't forward stderr to frontend
+            console.error(`[session ${id}] stderr:`, chunk.toString().trim());
+          });
+
+          child.on('exit', (code) => {
             try {
-              ws.send(JSON.stringify({ type: 'exit', id, exitCode }));
+              ws.send(JSON.stringify({ type: 'exit', id, exitCode: code }));
             } catch (e) {}
             sessions.delete(id);
+            console.log(`Session ${id} exited (code ${code})`);
           });
 
           ws.send(JSON.stringify({ type: 'created', id, tempId: msg.tempId }));
-          console.log(`Session ${id} created (${cols}x${rows}) in ${cwd}`);
+          console.log(`Session ${id} created in ${cwd}`);
         } catch (err) {
           ws.send(JSON.stringify({
             type: 'error',
@@ -88,16 +124,14 @@ wss.on('connection', (ws) => {
 
       case 'input': {
         const session = sessions.get(msg.id);
-        if (session) session.shell.write(msg.data);
-        break;
-      }
-
-      case 'resize': {
-        const session = sessions.get(msg.id);
-        if (session) {
-          try {
-            session.shell.resize(msg.cols, msg.rows);
-          } catch (e) {}
+        if (session && session.child.stdin.writable) {
+          const userMsg = JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: msg.text },
+            session_id: session.sessionId || 'default',
+            parent_tool_use_id: null,
+          });
+          session.child.stdin.write(userMsg + '\n');
         }
         break;
       }
@@ -105,7 +139,10 @@ wss.on('connection', (ws) => {
       case 'close': {
         const session = sessions.get(msg.id);
         if (session) {
-          session.shell.kill();
+          session.child.kill('SIGTERM');
+          setTimeout(() => {
+            try { session.child.kill('SIGKILL'); } catch (_) {}
+          }, 2000);
           sessions.delete(msg.id);
           console.log(`Session ${msg.id} closed`);
         }
@@ -118,7 +155,7 @@ wss.on('connection', (ws) => {
     console.log('Client disconnected — cleaning up sessions');
     for (const [id, session] of sessions) {
       if (session.ws === ws) {
-        session.shell.kill();
+        session.child.kill('SIGTERM');
         sessions.delete(id);
         console.log(`  Session ${id} cleaned up`);
       }
