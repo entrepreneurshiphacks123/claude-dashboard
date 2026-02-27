@@ -1,0 +1,43 @@
+# Claude CLI stream-json output sample
+# Captured 2026-02-27 from claude v2.1.62
+# Command: claude -p "Say hello in exactly one sentence." --output-format stream-json --verbose --include-partial-messages
+# NOTE: Must unset CLAUDECODE env var when spawning from within Claude Code to avoid nesting check
+# NOTE: --verbose is REQUIRED when using --output-format stream-json with --print
+#
+# Event flow:
+#   system(hook_started)* -> system(hook_response)* -> system(init) ->
+#   stream_event(message_start) -> stream_event(content_block_start) ->
+#   stream_event(content_block_delta)* -> assistant (complete msg, emitted mid-stream) ->
+#   stream_event(content_block_stop) -> stream_event(message_delta) ->
+#   stream_event(message_stop) -> rate_limit_event -> result(success)
+#
+# For tool_use, content_block_start has type:"tool_use" with name+id,
+# then content_block_delta has type:"input_json_delta" with partial JSON.
+
+# --- system init (session metadata, tools list, model info) ---
+{"type":"system","subtype":"init","cwd":"/Users/steveellis/Documents/claude-dashboard","session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","tools":["Bash","Glob","Grep","Read","Edit","Write","NotebookEdit","WebFetch","WebSearch"],"model":"claude-opus-4-6","permissionMode":"default","claude_code_version":"2.1.62","uuid":"bbcfb507-2918-4687-a661-385ca771008b"}
+
+# --- stream_event: message_start (begins a new assistant turn) ---
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-opus-4-6","id":"msg_01TykRAySPtwu8y3kq4covkZ","type":"message","role":"assistant","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":3,"cache_creation_input_tokens":16303,"cache_read_input_tokens":14552,"output_tokens":2}}},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"d6c67be4-f4f4-4071-bafa-2625dc344f85"}
+
+# --- stream_event: content_block_start (text block begins) ---
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"87bb89d9-1e71-400f-b683-352a0eb5c442"}
+
+# --- stream_event: content_block_delta (text streaming token) ---
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello —"}},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"ef2b1856-b882-4ec4-9a01-12b6c3a0a371"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" I'm ready"}},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"498431af-b140-4c74-8b30-c518a2512531"}
+
+# --- assistant: complete message snapshot (emitted when message content is available) ---
+{"type":"assistant","message":{"model":"claude-opus-4-6","id":"msg_01TykRAySPtwu8y3kq4covkZ","type":"message","role":"assistant","content":[{"type":"text","text":"Hello — I'm ready to help you build out the claude-dashboard, picking up where we left off on the rendered view feature branch."}],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":3,"cache_creation_input_tokens":16303,"cache_read_input_tokens":14552,"output_tokens":2},"context_management":null},"parent_tool_use_id":null,"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","uuid":"b6c4b652-bb32-46ff-810e-46cbcc75b3c6"}
+
+# --- stream_event: content_block_stop ---
+{"type":"stream_event","event":{"type":"content_block_stop","index":0},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"9aad7be7-b2e0-4187-abd7-dcf9eaa25f2c"}
+
+# --- stream_event: message_delta (stop_reason, final usage) ---
+{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":3,"cache_creation_input_tokens":16303,"cache_read_input_tokens":14552,"output_tokens":31},"context_management":{"applied_edits":[]}},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"6e20adeb-c1a4-457e-81b2-cc6377984df5"}
+
+# --- stream_event: message_stop ---
+{"type":"stream_event","event":{"type":"message_stop"},"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","parent_tool_use_id":null,"uuid":"7699b20e-ec56-4928-86de-10d7862cca65"}
+
+# --- result: final summary (cost, duration, session_id) ---
+{"type":"result","subtype":"success","is_error":false,"duration_ms":4775,"duration_api_ms":2634,"num_turns":1,"result":"Hello — I'm ready to help you build out the claude-dashboard, picking up where we left off on the rendered view feature branch.","stop_reason":null,"session_id":"de7c3ebc-4747-4812-8d1e-7c7f09c63c54","total_cost_usd":0.10995975000000001,"usage":{"input_tokens":3,"cache_creation_input_tokens":16303,"cache_read_input_tokens":14552,"output_tokens":31},"modelUsage":{"claude-opus-4-6":{"inputTokens":3,"outputTokens":31,"cacheReadInputTokens":14552,"cacheCreationInputTokens":16303,"costUSD":0.10995975000000001}},"permission_denials":[],"uuid":"6f276c72-e5af-43f2-9bbe-804b0e434084"}
