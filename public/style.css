@@ -17,6 +17,16 @@
   --green: #3fb950;
   --yellow: #d29922;
   --grid-gap: 6px;
+  --block-bg: #12141f;
+  --block-border: #1e2030;
+  --user-msg-bg: #1a1d2e;
+  --code-bg: #0d0f1a;
+  --diff-added-bg: #1a3a2a;
+  --diff-added: #3fb950;
+  --diff-removed-bg: #3a1a1a;
+  --diff-removed: #f85149;
+  --tool-header: #8b949e;
+  --timestamp: #3a3f4b;
 }
 
 html, body {
@@ -493,22 +503,614 @@ html, body {
   color: var(--red);
 }
 
-/* ── Tile body (terminal) ───────────────── */
+/* ── Tile body (block container) ────────── */
 
 .tile-body {
   flex: 1;
   position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  padding: 8px;
+}
+
+/* ── Block base ────────────────────────── */
+
+.block {
+  margin-bottom: 16px;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--block-border);
+  background: var(--block-bg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.block-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--tool-header);
+}
+
+.block-label {
+  flex-shrink: 0;
+}
+
+.block-meta {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.block-timestamp {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--timestamp);
+}
+
+/* ── User message ──────────────────────── */
+
+.block-user {
+  background: var(--user-msg-bg);
+  border-color: rgba(88, 166, 255, 0.15);
+}
+
+.block-user .block-label {
+  color: var(--blue);
+}
+
+.block-user .block-content {
+  font-weight: 500;
+}
+
+/* ── Assistant message ─────────────────── */
+
+.block-assistant {
+  background: var(--block-bg);
+}
+
+.block-assistant .block-label {
+  color: var(--green);
+}
+
+.block-assistant .assistant-text {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.block-assistant .assistant-text p {
+  margin-bottom: 8px;
+}
+
+.block-assistant .assistant-text p:last-child {
+  margin-bottom: 0;
+}
+
+.block-assistant .assistant-text code {
+  background: var(--code-bg);
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.block-assistant .assistant-text pre {
+  background: var(--code-bg);
+  padding: 8px;
+  border-radius: 4px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.block-assistant .assistant-text pre code {
+  background: none;
+  padding: 0;
+}
+
+.block-assistant .assistant-text ul,
+.block-assistant .assistant-text ol {
+  padding-left: 24px;
+  margin-bottom: 8px;
+}
+
+.block-assistant .assistant-text li {
+  margin-bottom: 4px;
+}
+
+.block-assistant .assistant-text a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.block-assistant .assistant-text a:hover {
+  text-decoration: underline;
+}
+
+/* ── Code block ────────────────────────── */
+
+.block-code {
+  padding: 0;
+  background: var(--code-bg);
+}
+
+.block-code .block-header {
+  padding: 8px 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--block-border);
+}
+
+.code-wrapper {
+  display: flex;
+  overflow-x: auto;
+}
+
+.line-numbers {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  min-width: 40px;
+  text-align: right;
+  border-right: 1px solid var(--block-border);
+  user-select: none;
+  color: var(--text-dim);
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  background: transparent;
+  margin: 0;
+  white-space: pre;
+}
+
+.line-num {
+  padding: 0 8px;
+}
+
+.code-content {
+  flex: 1;
+  padding: 8px;
+  overflow-x: auto;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+  white-space: pre;
+  background: transparent;
+}
+
+.code-content code {
+  font-family: inherit;
+  font-size: inherit;
+  background: transparent;
+}
+
+/* ── File read block ───────────────────── */
+
+.block-file-read {
+  padding: 0;
+  background: var(--code-bg);
+}
+
+.block-file-read .block-header {
+  padding: 8px 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--block-border);
+}
+
+.block-file-read .block-label {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+
+.block-file-read.collapsed .code-wrapper {
+  max-height: 120px;
+  overflow: hidden;
+}
+
+/* ── File edit (diff) block ────────────── */
+
+.block-file-edit {
+  padding: 0;
+  background: var(--code-bg);
+}
+
+.block-file-edit .block-header {
+  padding: 8px 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--block-border);
+}
+
+.diff-content {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.diff-line {
+  padding: 1px 12px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.diff-removed {
+  background: var(--diff-removed-bg);
+  color: var(--diff-removed);
+}
+
+.diff-added {
+  background: var(--diff-added-bg);
+  color: var(--diff-added);
+}
+
+.diff-marker {
+  display: inline-block;
+  width: 16px;
+  font-weight: 700;
+  user-select: none;
+}
+
+/* ── Bash block ────────────────────────── */
+
+.block-bash {
+  padding: 0;
+  background: var(--code-bg);
+}
+
+.block-bash .block-header {
+  padding: 8px 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--block-border);
+}
+
+.bash-command {
+  padding: 8px 12px;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--green);
+  border-bottom: 1px solid var(--block-border);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.bash-output-container {
+  position: relative;
+}
+
+.bash-output {
+  padding: 8px 12px;
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  color: var(--text);
+}
+
+.block-bash.collapsed .bash-output {
+  max-height: 130px;
+  overflow: hidden;
+}
+
+/* ── Grep block ────────────────────────── */
+
+.block-grep {
+  padding: 0;
+  background: var(--code-bg);
+}
+
+.block-grep .block-header {
+  padding: 8px 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--block-border);
+}
+
+.block-grep.collapsed .code-wrapper {
+  max-height: 120px;
+  overflow: hidden;
+}
+
+/* ── Progress block ────────────────────── */
+
+.block-progress {
+  background: transparent;
+  border: none;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress-spinner {
+  display: inline-block;
+  animation: spin 1.5s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.progress-text {
+  flex: 1;
+}
+
+.progress-time {
+  color: var(--timestamp);
+  font-size: 11px;
+}
+
+/* ── Error block ───────────────────────── */
+
+.block-error {
+  background: var(--diff-removed-bg);
+  border-color: rgba(248, 81, 73, 0.3);
+}
+
+.error-label {
+  color: var(--red) !important;
+}
+
+.error-text {
+  color: var(--diff-removed);
+  white-space: pre-wrap;
+}
+
+/* ── Copy button ───────────────────────── */
+
+.copy-btn {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 3px;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.copy-btn:hover {
+  color: var(--blue);
+  background: rgba(88, 166, 255, 0.1);
+  border-color: rgba(88, 166, 255, 0.2);
+}
+
+/* ── Collapse controls ─────────────────── */
+
+.collapse-btn {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-dim);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 3px;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.collapse-btn:hover {
+  color: var(--blue);
+  background: rgba(88, 166, 255, 0.1);
+}
+
+.collapse-hint {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--text-dim);
+  cursor: pointer;
+  text-align: center;
+  border-top: 1px solid var(--block-border);
+}
+
+.collapse-hint:hover {
+  color: var(--blue);
+  background: rgba(88, 166, 255, 0.05);
+}
+
+/* ── Chat input bar ────────────────────── */
+
+.tile-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px;
+  background: var(--header-bg);
+  border-top: 1px solid var(--tile-border);
+  flex-shrink: 0;
+}
+
+.tile-input textarea {
+  flex: 1;
+  resize: none;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 6px 10px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.tile-input textarea:focus {
+  outline: none;
+  border-color: var(--blue);
+}
+
+.tile-input textarea::placeholder {
+  color: var(--text-dim);
+}
+
+.tile-input textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.send-btn {
+  background: rgba(88, 166, 255, 0.15);
+  border: 1px solid rgba(88, 166, 255, 0.3);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.send-btn:hover {
+  background: rgba(88, 166, 255, 0.25);
+  border-color: var(--blue);
+}
+
+/* ── Files touched strip ───────────────── */
+
+.files-strip {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--tile-border);
+  overflow-x: auto;
+  flex-shrink: 0;
   min-height: 0;
 }
 
-.tile-body .xterm {
-  height: 100%;
-  padding: 2px;
+.files-strip:empty {
+  display: none;
 }
 
-.tile-body .xterm-viewport {
-  overflow-y: auto !important;
+.file-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.file-pill.read {
+  background: rgba(139, 148, 158, 0.12);
+  color: var(--tool-header);
+}
+
+.file-pill.edit {
+  background: rgba(88, 166, 255, 0.12);
+  color: var(--blue);
+}
+
+.file-pill.create {
+  background: rgba(63, 185, 80, 0.12);
+  color: var(--green);
+}
+
+.file-pill:hover {
+  filter: brightness(1.3);
+}
+
+/* ── Scroll to bottom pill ─────────────── */
+
+.scroll-to-bottom {
+  position: sticky;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--header-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 16px;
+  padding: 4px 14px;
+  font-size: 11px;
+  color: var(--blue);
+  cursor: pointer;
+  z-index: 10;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  transition: all 0.15s;
+  text-align: center;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.scroll-to-bottom:hover {
+  background: rgba(88, 166, 255, 0.15);
+  border-color: var(--blue);
+}
+
+/* ── Search bar ────────────────────────── */
+
+.search-bar {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 6px 8px;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--tile-border);
+  z-index: 20;
+  align-items: center;
+  gap: 6px;
+}
+
+.search-bar.visible {
+  display: flex;
+}
+
+.search-bar input {
+  flex: 1;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+}
+
+.search-bar input:focus {
+  outline: none;
+  border-color: var(--blue);
+}
+
+.search-bar .search-count {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.search-bar button {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.search-bar button:hover {
+  color: var(--text);
 }
 
 /* ── Drag and drop ──────────────────────── */
@@ -529,9 +1131,10 @@ html, body {
 
 .resize-handle {
   position: absolute;
-  z-index: 100;
-  background: transparent;
+  z-index: 1000;
+  background: rgba(88, 166, 255, 0.08);
   transition: background 0.15s;
+  pointer-events: auto;
 }
 
 .resize-handle:hover,
@@ -540,25 +1143,37 @@ html, body {
 }
 
 .resize-handle-col {
-  width: var(--grid-gap);
+  width: 12px;
+  margin-left: -3px;
   height: 100%;
   cursor: col-resize;
 }
 
 .resize-handle-row {
   width: 100%;
-  height: var(--grid-gap);
+  height: 12px;
+  margin-top: -3px;
   cursor: row-resize;
 }
 
 body.resizing-col,
 body.resizing-col * {
   cursor: col-resize !important;
+  user-select: none !important;
 }
 
 body.resizing-row,
 body.resizing-row * {
   cursor: row-resize !important;
+  user-select: none !important;
+}
+
+/* Disable other interactions while resizing */
+body.resizing-col .tile,
+body.resizing-col .empty-cell,
+body.resizing-row .tile,
+body.resizing-row .empty-cell {
+  pointer-events: none !important;
 }
 
 /* ── Empty state ────────────────────────── */
@@ -727,6 +1342,7 @@ body.resizing-span * {
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 1;
 }
 
 .empty-cell:hover {
@@ -744,4 +1360,32 @@ body.resizing-span * {
 
 .empty-cell:hover::after {
   opacity: 0.5;
+}
+
+.empty-cell.drag-over {
+  background: rgba(210, 153, 34, 0.15);
+  border-color: var(--yellow);
+  border-style: dashed;
+}
+
+.empty-cell.drag-over::after {
+  content: '\2193';
+  opacity: 0.8;
+  color: var(--yellow);
+}
+
+/* Expansion zone cells (extra row/col for growing the grid) */
+.empty-cell.expand-zone {
+  background: rgba(255, 255, 255, 0.01);
+  border-color: rgba(255, 255, 255, 0.04);
+}
+
+.empty-cell.expand-zone::after {
+  content: '+';
+  font-size: 16px;
+}
+
+.empty-cell.expand-zone:hover {
+  background: rgba(88, 166, 255, 0.05);
+  border-color: rgba(88, 166, 255, 0.2);
 }
