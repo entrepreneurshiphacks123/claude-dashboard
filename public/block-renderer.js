@@ -115,14 +115,9 @@ class BlockRenderer {
   /* ── Complete assistant message ────────── */
 
   handleAssistant(event) {
-    const msg = event.message;
-    if (!msg || !msg.content) return;
-
-    for (const block of msg.content) {
-      if (block.type === 'tool_result') {
-        this.renderToolResult(block);
-      }
-    }
+    // Complete assistant message — content blocks are already rendered
+    // via stream events. This is a confirmation/finalization event.
+    // Tool results flow through handleUser → renderToolResultFromUser.
   }
 
   /* ── User message ─────────────────────── */
