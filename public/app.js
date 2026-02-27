@@ -24,6 +24,19 @@ class ClaudeDashboard {
       this.createTile();
     });
 
+    // Export button
+    document.getElementById('export-btn').addEventListener('click', () => {
+      if (!this.activeTileId) return;
+      const tile = this.tiles.get(this.activeTileId);
+      if (!tile) return;
+      const md = tile.renderer.exportMarkdown();
+      navigator.clipboard.writeText(md).then(() => {
+        const btn = document.getElementById('export-btn');
+        btn.querySelector('.export-icon').textContent = '✓';
+        setTimeout(() => { btn.querySelector('.export-icon').textContent = '↗'; }, 1500);
+      });
+    });
+
     // Reposition resize handles on window resize
     window.addEventListener('resize', () => {
       if (this.resizeTimeout) clearTimeout(this.resizeTimeout);
@@ -102,6 +115,13 @@ class ClaudeDashboard {
         <span class="tile-title">Session ${num}</span>
         <span class="tile-status-badge connecting">connecting</span>
         <button class="tile-close">&times;</button>
+      </div>
+      <div class="search-bar" style="display:none">
+        <input type="text" class="search-input" placeholder="Search blocks...">
+        <span class="search-count"></span>
+        <button class="search-prev">&uarr;</button>
+        <button class="search-next">&darr;</button>
+        <button class="search-close">&times;</button>
       </div>
       <div class="files-strip"></div>
       <div class="tile-body">
@@ -349,6 +369,31 @@ class ClaudeDashboard {
         startColSpan: tile.colSpan,
         startRowSpan: tile.rowSpan,
       });
+    });
+
+    // ── Smart auto-scroll ──
+    const scrollContainer = tile.el.querySelector('.tile-body');
+    const jumpBtn = tile.el.querySelector('.scroll-to-bottom');
+
+    scrollContainer.addEventListener('scroll', () => {
+      const atBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight < 50;
+      tile.renderer.autoScroll = atBottom;
+      jumpBtn.style.display = atBottom ? 'none' : '';
+    });
+
+    jumpBtn.addEventListener('click', () => {
+      tile.renderer.autoScroll = true;
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      jumpBtn.style.display = 'none';
+    });
+
+    // ── Cmd+F block search ──
+    tile.el.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openTileSearch(tile);
+      }
     });
   }
 
@@ -1375,6 +1420,121 @@ class ClaudeDashboard {
       }
       strip.appendChild(pill);
     }
+  }
+
+  /* ── Block search ────────────────────── */
+
+  openTileSearch(tile) {
+    const searchBar = tile.el.querySelector('.search-bar');
+    const input = searchBar.querySelector('.search-input');
+    const countEl = searchBar.querySelector('.search-count');
+    const prevBtn = searchBar.querySelector('.search-prev');
+    const nextBtn = searchBar.querySelector('.search-next');
+    const closeBtn = searchBar.querySelector('.search-close');
+
+    searchBar.style.display = 'flex';
+    input.focus();
+    input.select();
+
+    let matches = [];
+    let currentMatch = -1;
+
+    const clearHighlights = () => {
+      tile.blockContainer.querySelectorAll('mark.search-highlight').forEach(m => {
+        const parent = m.parentNode;
+        parent.replaceChild(document.createTextNode(m.textContent), m);
+        parent.normalize();
+      });
+      matches = [];
+      currentMatch = -1;
+      countEl.textContent = '';
+    };
+
+    const doSearch = () => {
+      clearHighlights();
+      const query = input.value.trim();
+      if (!query) return;
+
+      const searchTargets = tile.blockContainer.querySelectorAll(
+        '.block-content, .assistant-text, .code-content, .bash-command, .bash-output, .diff-content'
+      );
+
+      const walker = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = node.textContent;
+          const lower = text.toLowerCase();
+          const queryLower = query.toLowerCase();
+          const idx = lower.indexOf(queryLower);
+          if (idx === -1) return;
+
+          const before = text.substring(0, idx);
+          const match = text.substring(idx, idx + query.length);
+          const after = text.substring(idx + query.length);
+
+          const mark = document.createElement('mark');
+          mark.className = 'search-highlight';
+          mark.textContent = match;
+
+          const frag = document.createDocumentFragment();
+          if (before) frag.appendChild(document.createTextNode(before));
+          frag.appendChild(mark);
+          if (after) frag.appendChild(document.createTextNode(after));
+
+          node.parentNode.replaceChild(frag, node);
+          matches.push(mark);
+
+          // Continue searching in the "after" text node
+          if (after) walker(mark.nextSibling);
+        } else if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'MARK') {
+          // Copy childNodes to array to avoid mutation issues
+          [...node.childNodes].forEach(walker);
+        }
+      };
+
+      searchTargets.forEach(target => walker(target));
+
+      if (matches.length > 0) {
+        currentMatch = 0;
+        matches[0].classList.add('current');
+        matches[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        countEl.textContent = `1 of ${matches.length}`;
+      } else {
+        countEl.textContent = '0 matches';
+      }
+    };
+
+    const goToMatch = (dir) => {
+      if (matches.length === 0) return;
+      matches[currentMatch]?.classList.remove('current');
+      currentMatch = (currentMatch + dir + matches.length) % matches.length;
+      matches[currentMatch].classList.add('current');
+      matches[currentMatch].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      countEl.textContent = `${currentMatch + 1} of ${matches.length}`;
+    };
+
+    const closeSearch = () => {
+      clearHighlights();
+      searchBar.style.display = 'none';
+      // Remove listeners to avoid stacking
+      input.removeEventListener('input', doSearch);
+      input.removeEventListener('keydown', onKeydown);
+      prevBtn.removeEventListener('click', onPrev);
+      nextBtn.removeEventListener('click', onNext);
+      closeBtn.removeEventListener('click', closeSearch);
+    };
+
+    const onPrev = () => goToMatch(-1);
+    const onNext = () => goToMatch(1);
+    const onKeydown = (e) => {
+      if (e.key === 'Escape') { closeSearch(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); goToMatch(e.shiftKey ? -1 : 1); }
+    };
+
+    input.addEventListener('input', doSearch);
+    input.addEventListener('keydown', onKeydown);
+    prevBtn.addEventListener('click', onPrev);
+    nextBtn.addEventListener('click', onNext);
+    closeBtn.addEventListener('click', closeSearch);
   }
 }
 
