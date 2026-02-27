@@ -12,7 +12,7 @@ class BlockRenderer {
     this.onStatusChange = options.onStatusChange || (() => {});
     this.onFilesTouchedChange = options.onFilesTouchedChange || (() => {});
     this.autoScroll = true;
-    this.messageHistory = [];
+    this.pendingToolUses = new Map(); // tool_use_id → {name, id, input, blockEl}
     this.streamBuffer = '';
   }
 
@@ -172,6 +172,7 @@ class BlockRenderer {
     el.className = `block block-${type}`;
     el.id = blockId;
     el.dataset.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (data.toolUseId) el.dataset.toolUseId = data.toolUseId;
 
     this.blocks.push({ id: blockId, type, data, el });
     this.container.appendChild(el);
@@ -351,44 +352,54 @@ class BlockRenderer {
   /* ── Tool use → block routing ─────────── */
 
   renderToolUse(name, id, input) {
+    let block;
     switch (name) {
       case 'Read':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Reading ${input.file_path || 'file'}...` });
+        block = this.addBlock('progress', { text: `Reading ${input.file_path || 'file'}...`, toolUseId: id });
         break;
       case 'Edit':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Editing ${input.file_path || 'file'}...` });
+        block = this.addBlock('progress', { text: `Editing ${input.file_path || 'file'}...`, toolUseId: id });
         break;
       case 'Write':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Writing ${input.file_path || 'file'}...` });
+        block = this.addBlock('progress', { text: `Writing ${input.file_path || 'file'}...`, toolUseId: id });
         break;
       case 'Bash':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('bash', { command: input.command || '' });
+        block = this.addBlock('bash', { command: input.command || '', toolUseId: id });
         break;
       case 'Grep':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Searching for "${input.pattern || ''}"...` });
+        block = this.addBlock('progress', { text: `Searching for "${input.pattern || ''}"...`, toolUseId: id });
         break;
       case 'Glob':
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Finding files matching ${input.pattern || ''}...` });
+        block = this.addBlock('progress', { text: `Finding files matching ${input.pattern || ''}...`, toolUseId: id });
         break;
       default:
-        this.pendingToolUse = { name, id, input };
-        this.addBlock('progress', { text: `Running ${name}...` });
+        block = this.addBlock('progress', { text: `Running ${name}...`, toolUseId: id });
         break;
     }
+    this.pendingToolUses.set(id, { name, id, input, blockEl: block?.el });
   }
 
   renderToolResultFromUser(event) {
     const result = event.tool_use_result;
-    const pending = this.pendingToolUse;
+    const toolUseId = event.tool_use_id;
+
+    // Try to find pending by tool_use_id, or fall back to most recent
+    let pending;
+    if (toolUseId && this.pendingToolUses.has(toolUseId)) {
+      pending = this.pendingToolUses.get(toolUseId);
+      this.pendingToolUses.delete(toolUseId);
+    } else {
+      // Fallback: grab the last entry (for compatibility)
+      const entries = [...this.pendingToolUses.entries()];
+      if (entries.length === 0) return;
+      const [key, val] = entries[entries.length - 1];
+      pending = val;
+      this.pendingToolUses.delete(key);
+    }
     if (!pending) return;
 
-    this.removeLastProgress();
+    // Remove corresponding progress block
+    this.removeProgressForTool(pending.id);
 
     const content = typeof result === 'string' ? result :
                     (result?.content || JSON.stringify(result));
@@ -416,7 +427,7 @@ class BlockRenderer {
         this.trackFile(pending.input.file_path, 'create', null);
         break;
       case 'Bash':
-        this.updateBashOutput(content);
+        this.updateBashOutput(pending.blockEl, content);
         break;
       case 'Grep':
         this.addBlock('grep', {
@@ -428,8 +439,6 @@ class BlockRenderer {
         this.addBlock('code', { code: content, language: '' });
         break;
     }
-
-    this.pendingToolUse = null;
   }
 
   /* ── Assistant text streaming ──────────── */
@@ -445,7 +454,7 @@ class BlockRenderer {
   finalizeAssistantBlock(block, text) {
     const contentEl = block.el.querySelector('.assistant-text');
     if (contentEl) {
-      contentEl.innerHTML = marked.parse(text, { breaks: true });
+      contentEl.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }));
       contentEl.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
     }
     block.data.text = text;
@@ -509,34 +518,41 @@ class BlockRenderer {
     }
   }
 
-  removeLastProgress() {
+  removeProgressForTool(toolUseId) {
+    // Find progress block with matching tool use ID, or fall back to last
     const progressBlocks = this.container.querySelectorAll('.block-progress');
+    for (const block of progressBlocks) {
+      if (block.dataset.toolUseId === toolUseId) {
+        block.remove();
+        return;
+      }
+    }
+    // Fallback: remove last progress block
     const last = progressBlocks[progressBlocks.length - 1];
     if (last) last.remove();
   }
 
-  updateBashOutput(output) {
-    const bashBlocks = this.container.querySelectorAll('.block-bash');
-    const last = bashBlocks[bashBlocks.length - 1];
-    if (last) {
-      const outputEl = last.querySelector('.bash-output');
-      if (outputEl) {
-        outputEl.textContent = output;
-        const lines = output.split('\n').length;
-        if (lines > 10) {
-          last.classList.add('collapsed');
-          const container = last.querySelector('.bash-output-container');
-          if (container && !container.querySelector('.collapse-hint')) {
-            const hint = document.createElement('div');
-            hint.className = 'collapse-hint';
-            hint.textContent = `▼ ${lines - 5} more lines`;
-            hint.addEventListener('click', () => {
-              last.classList.toggle('collapsed');
-              hint.textContent = last.classList.contains('collapsed')
-                ? `▼ ${lines - 5} more lines` : '▲ Collapse';
-            });
-            container.appendChild(hint);
-          }
+  updateBashOutput(blockEl, output) {
+    // Use the specific bash block element if available, fall back to last
+    const el = blockEl || this.container.querySelectorAll('.block-bash')[this.container.querySelectorAll('.block-bash').length - 1];
+    if (!el) return;
+    const outputEl = el.querySelector('.bash-output');
+    if (outputEl) {
+      outputEl.textContent = output;
+      const lines = output.split('\n').length;
+      if (lines > 10) {
+        el.classList.add('collapsed');
+        const container = el.querySelector('.bash-output-container');
+        if (container && !container.querySelector('.collapse-hint')) {
+          const hint = document.createElement('div');
+          hint.className = 'collapse-hint';
+          hint.textContent = `▼ ${lines - 5} more lines`;
+          hint.addEventListener('click', () => {
+            el.classList.toggle('collapsed');
+            hint.textContent = el.classList.contains('collapsed')
+              ? `▼ ${lines - 5} more lines` : '▲ Collapse';
+          });
+          container.appendChild(hint);
         }
       }
     }

@@ -106,6 +106,10 @@ wss.on('connection', (ws) => {
             }
           });
 
+          child.stdin.on('error', (err) => {
+            console.warn(`Session ${id} stdin error: ${err.message}`);
+          });
+
           child.stderr.on('data', (chunk) => {
             try {
               ws.send(JSON.stringify({ type: 'stderr', id, data: chunk.toString() }));
