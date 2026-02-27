@@ -25,6 +25,16 @@ try {
   console.warn('  Warning: could not locate claude binary, using "claude"');
 }
 
+function destroySession(id, session) {
+  session.child.kill('SIGTERM');
+  const killTimer = setTimeout(() => {
+    try { session.child.kill('SIGKILL'); } catch (_) {}
+  }, 2000);
+  session.child.once('exit', () => clearTimeout(killTimer));
+  sessions.delete(id);
+  console.log(`Session ${id} closed`);
+}
+
 wss.on('connection', (ws) => {
   console.log('Client connected');
 
@@ -97,8 +107,17 @@ wss.on('connection', (ws) => {
           });
 
           child.stderr.on('data', (chunk) => {
-            // Log but don't forward stderr to frontend
-            console.error(`[session ${id}] stderr:`, chunk.toString().trim());
+            try {
+              ws.send(JSON.stringify({ type: 'stderr', id, data: chunk.toString() }));
+            } catch (e) {}
+          });
+
+          child.on('error', (err) => {
+            console.error(`Session ${id} spawn error: ${err.message}`);
+            try {
+              ws.send(JSON.stringify({ type: 'error', id, message: err.message }));
+            } catch (_) {}
+            sessions.delete(id);
           });
 
           child.on('exit', (code) => {
@@ -139,12 +158,7 @@ wss.on('connection', (ws) => {
       case 'close': {
         const session = sessions.get(msg.id);
         if (session) {
-          session.child.kill('SIGTERM');
-          setTimeout(() => {
-            try { session.child.kill('SIGKILL'); } catch (_) {}
-          }, 2000);
-          sessions.delete(msg.id);
-          console.log(`Session ${msg.id} closed`);
+          destroySession(msg.id, session);
         }
         break;
       }
@@ -153,12 +167,9 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     console.log('Client disconnected — cleaning up sessions');
-    for (const [id, session] of sessions) {
-      if (session.ws === ws) {
-        session.child.kill('SIGTERM');
-        sessions.delete(id);
-        console.log(`  Session ${id} cleaned up`);
-      }
+    const toClean = [...sessions.entries()].filter(([, s]) => s.ws === ws);
+    for (const [id, session] of toClean) {
+      destroySession(id, session);
     }
   });
 });
