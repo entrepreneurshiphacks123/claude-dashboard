@@ -821,7 +821,6 @@ body {
 }
 
 .block-assistant .assistant-text {
-  white-space: pre-wrap;
   word-wrap: break-word;
 }
 
@@ -879,6 +878,47 @@ body {
 
 .block-assistant .assistant-text a:hover {
   text-decoration: underline;
+}
+
+.block-assistant .assistant-text blockquote {
+  border-left: 3px solid var(--tile-border);
+  padding: 6px 12px;
+  margin: 8px 0;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 0 4px 4px 0;
+}
+
+/* ── Inline copy buttons (deliverables) ── */
+
+.copyable-block {
+  position: relative;
+}
+
+.inline-copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--header-bg);
+  border: 1px solid var(--tile-border);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+  z-index: 2;
+}
+
+.copyable-block:hover .inline-copy-btn {
+  opacity: 1;
+}
+
+.inline-copy-btn:hover {
+  color: var(--blue);
+  border-color: rgba(88, 166, 255, 0.3);
 }
 
 /* ── Code block ────────────────────────── */

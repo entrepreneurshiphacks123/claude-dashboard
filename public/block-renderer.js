@@ -204,7 +204,7 @@ class BlockRenderer {
           </div>
           <div class="block-content assistant-text"></div>
         `;
-        this.setupCopyButton(el, () => data.text);
+        this.setupRichCopyButton(el);
         break;
 
       case 'code':
@@ -248,61 +248,75 @@ class BlockRenderer {
 
   renderCodeBlock(el, data) {
     const lang = data.language || '';
-    const highlighted = lang
-      ? hljs.highlight(data.code, { language: lang, ignoreIllegals: true }).value
-      : hljs.highlightAuto(data.code).value;
-
     const lines = data.code.split('\n');
-    const lineNums = lines.map((_, i) => `<span class="line-num">${i + 1}</span>`).join('\n');
 
     el.innerHTML = `
       <div class="block-header">
         <span class="block-label">${lang || 'code'}</span>
+        <span class="block-meta">(${lines.length} lines)</span>
         <button class="copy-btn" title="Copy code">📋</button>
+        <button class="collapse-btn" title="Expand">▶</button>
       </div>
-      <div class="code-wrapper">
-        <pre class="line-numbers">${lineNums}</pre>
-        <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
-      </div>
+      <div class="block-body-collapsible"></div>
     `;
+
+    el.classList.add('compact');
     this.setupCopyButton(el, () => data.code);
+
+    let loaded = false;
+    this.setupCompactToggle(el, () => {
+      if (!loaded) {
+        const highlighted = lang
+          ? hljs.highlight(data.code, { language: lang, ignoreIllegals: true }).value
+          : hljs.highlightAuto(data.code).value;
+        const lineNums = lines.map((_, i) => `<span class="line-num">${i + 1}</span>`).join('\n');
+        el.querySelector('.block-body-collapsible').innerHTML = `
+          <div class="code-wrapper">
+            <pre class="line-numbers">${lineNums}</pre>
+            <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
+          </div>
+        `;
+        loaded = true;
+      }
+    });
   }
 
   renderFileReadBlock(el, data) {
     const lineCount = data.content.split('\n').length;
-    const previewLines = 5;
-    const preview = data.content.split('\n').slice(0, previewLines).join('\n');
-    const isLong = lineCount > previewLines;
-    const lang = this.detectLanguage(data.path);
-
-    const highlighted = lang
-      ? hljs.highlight(preview, { language: lang, ignoreIllegals: true }).value
-      : this.escapeHtml(preview);
+    const shortPath = data.path.split('/').pop();
 
     el.innerHTML = `
       <div class="block-header">
-        <span class="block-label">Read: ${this.escapeHtml(data.path)}</span>
+        <span class="block-label" title="${this.escapeHtml(data.path)}">Read: ${this.escapeHtml(shortPath)}</span>
         <span class="block-meta">(${lineCount} lines)</span>
         <button class="copy-btn" title="Copy file content">📋</button>
-        ${isLong ? '<button class="collapse-btn" title="Expand">▼</button>' : ''}
+        <button class="collapse-btn" title="Expand">▶</button>
       </div>
-      <div class="code-wrapper">
-        <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
-      </div>
-      ${isLong ? `<div class="collapse-hint">▼ ${lineCount - previewLines} more lines</div>` : ''}
+      <div class="block-body-collapsible"></div>
     `;
 
-    el.classList.add('collapsed');
+    el.classList.add('compact');
     this.setupCopyButton(el, () => data.content);
     this.trackFile(data.path, 'read', el.id);
 
-    if (isLong) {
-      const fullHighlighted = lang
-        ? hljs.highlight(data.content, { language: lang, ignoreIllegals: true }).value
-        : this.escapeHtml(data.content);
-
-      this.setupCollapse(el, highlighted, fullHighlighted);
-    }
+    let loaded = false;
+    this.setupCompactToggle(el, () => {
+      if (!loaded) {
+        const lang = this.detectLanguage(data.path);
+        const highlighted = lang
+          ? hljs.highlight(data.content, { language: lang, ignoreIllegals: true }).value
+          : this.escapeHtml(data.content);
+        el.querySelector('.block-body-collapsible').innerHTML = `
+          <div class="code-wrapper">
+            <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
+          </div>
+        `;
+        el.querySelector('.block-label').textContent = `Read: ${data.path}`;
+        loaded = true;
+      }
+    }, () => {
+      el.querySelector('.block-label').textContent = `Read: ${shortPath}`;
+    });
   }
 
   renderFileEditBlock(el, data) {
@@ -339,14 +353,17 @@ class BlockRenderer {
       <div class="block-header">
         <span class="block-label">Grep: "${this.escapeHtml(data.pattern)}"</span>
         <button class="copy-btn" title="Copy results">📋</button>
-        <button class="collapse-btn" title="Expand">▼</button>
+        <button class="collapse-btn" title="Expand">▶</button>
       </div>
-      <div class="code-wrapper">
-        <pre class="code-content"><code>${this.escapeHtml(data.content || '')}</code></pre>
+      <div class="block-body-collapsible">
+        <div class="code-wrapper">
+          <pre class="code-content"><code>${this.escapeHtml(data.content || '')}</code></pre>
+        </div>
       </div>
     `;
-    el.classList.add('collapsed');
+    el.classList.add('compact');
     this.setupCopyButton(el, () => data.content || '');
+    this.setupCompactToggle(el);
   }
 
   /* ── Tool use → block routing ─────────── */
@@ -454,10 +471,85 @@ class BlockRenderer {
   finalizeAssistantBlock(block, text) {
     const contentEl = block.el.querySelector('.assistant-text');
     if (contentEl) {
-      contentEl.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }));
+      contentEl.innerHTML = DOMPurify.sanitize(marked.parse(text));
       contentEl.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
+      this.addInlineCopyButtons(contentEl);
     }
     block.data.text = text;
+  }
+
+  addInlineCopyButtons(container) {
+    // Add copy buttons to code blocks (plain text for iMessage/GHL)
+    container.querySelectorAll('pre').forEach(pre => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'copyable-block';
+      pre.parentNode.insertBefore(wrapper, pre);
+      wrapper.appendChild(pre);
+      this.addInlineCopyBtn(wrapper, pre, 'plain');
+    });
+
+    // Add copy buttons to blockquotes (rich text for Gmail, clean for SMS)
+    container.querySelectorAll('blockquote').forEach(bq => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'copyable-block';
+      bq.parentNode.insertBefore(wrapper, bq);
+      wrapper.appendChild(bq);
+      this.addInlineCopyBtn(wrapper, bq, 'rich');
+    });
+  }
+
+  addInlineCopyBtn(wrapper, sourceEl, mode) {
+    const btn = document.createElement('button');
+    btn.className = 'inline-copy-btn';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        if (mode === 'rich') {
+          await this.copyRich(sourceEl);
+        } else {
+          await navigator.clipboard.writeText(this.cleanPlainText(sourceEl.textContent));
+        }
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      } catch (err) {
+        console.warn('[copy] failed:', err);
+      }
+    });
+    wrapper.appendChild(btn);
+  }
+
+  // Copy both HTML (for Gmail) and clean plain text (for iMessage/GHL)
+  async copyRich(el) {
+    const html = el.innerHTML;
+    const plain = this.cleanPlainText(el.textContent);
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' }),
+        })
+      ]);
+    } catch {
+      // Fallback for browsers that don't support ClipboardItem
+      await navigator.clipboard.writeText(plain);
+    }
+  }
+
+  // Strip markdown artifacts and weird symbols for clean SMS/text paste
+  cleanPlainText(text) {
+    return text
+      .replace(/\*\*(.+?)\*\*/g, '$1')   // **bold** → bold
+      .replace(/\*(.+?)\*/g, '$1')        // *italic* → italic
+      .replace(/_(.+?)_/g, '$1')          // _italic_ → italic
+      .replace(/~~(.+?)~~/g, '$1')        // ~~strike~~ → strike
+      .replace(/`(.+?)`/g, '$1')          // `code` → code
+      .replace(/^#{1,6}\s+/gm, '')        // ### heading → heading
+      .replace(/^\s*[-*+]\s+/gm, '- ')    // normalize bullet styles
+      .replace(/^\s*>\s?/gm, '')           // > quote → quote
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [link](url) → link
+      .replace(/\n{3,}/g, '\n\n')         // collapse excess newlines
+      .trim();
   }
 
   /* ── Helper methods ───────────────────── */
@@ -491,6 +583,25 @@ class BlockRenderer {
     });
   }
 
+  // Rich copy for assistant blocks — HTML for Gmail, clean text for iMessage/GHL
+  setupRichCopyButton(el) {
+    const btn = el.querySelector('.copy-btn');
+    if (!btn) return;
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        const contentEl = el.querySelector('.assistant-text');
+        if (contentEl) {
+          await this.copyRich(contentEl);
+        }
+        btn.textContent = '✓';
+        setTimeout(() => { btn.textContent = '📋'; }, 1500);
+      } catch (err) {
+        console.warn('[copy] failed:', err);
+      }
+    });
+  }
+
   setupCollapse(el, previewHtml, fullHtml) {
     const btn = el.querySelector('.collapse-btn');
     const codeEl = el.querySelector('.code-content code');
@@ -507,6 +618,22 @@ class BlockRenderer {
 
     if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
     if (hint) hint.addEventListener('click', toggle);
+  }
+
+  setupCompactToggle(el, onExpand, onCollapse) {
+    const btn = el.querySelector('.collapse-btn');
+    const header = el.querySelector('.block-header');
+
+    const toggle = () => {
+      const wasCompact = el.classList.contains('compact');
+      el.classList.toggle('compact');
+      if (btn) btn.textContent = wasCompact ? '▶' : '▼';
+      if (wasCompact && onExpand) onExpand();
+      if (!wasCompact && onCollapse) onCollapse();
+    };
+
+    if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+    if (header) header.addEventListener('click', toggle);
   }
 
   updateProgress(toolName, elapsed) {
@@ -570,8 +697,10 @@ class BlockRenderer {
 
   scrollToBottom() {
     if (!this.autoScroll) return;
+    const scrollable = this.container.parentElement;
+    if (!scrollable) return;
     requestAnimationFrame(() => {
-      this.container.scrollTop = this.container.scrollHeight;
+      scrollable.scrollTop = scrollable.scrollHeight;
     });
   }
 

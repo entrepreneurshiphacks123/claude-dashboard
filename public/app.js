@@ -651,13 +651,17 @@ class ClaudeDashboard {
     }
   }
 
-  /* ── Voice input ──────────────────────── */
+  /* ── Voice input (dictation to textarea) ── */
 
   setupVoiceInput() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micBtn = document.getElementById('mic-btn');
+    const toast = document.getElementById('transcript-toast');
+    const toastText = toast.querySelector('.toast-text');
+    const toastLabel = toast.querySelector('.toast-label');
+
     if (!SpeechRecognition) {
-      // Hide mic button if not supported
-      document.getElementById('mic-btn').style.display = 'none';
+      micBtn.style.display = 'none';
       return;
     }
 
@@ -666,11 +670,8 @@ class ClaudeDashboard {
     this.recognition.interimResults = true;
     this.recognition.lang = 'en-US';
     this.isListening = false;
-
-    const micBtn = document.getElementById('mic-btn');
-    const toast = document.getElementById('transcript-toast');
-    const toastText = toast.querySelector('.toast-text');
-    let finalTranscript = '';
+    this._dictationText = '';     // Accumulated final text
+    this._lastResultIndex = 0;   // Track processed results
 
     micBtn.addEventListener('click', () => {
       if (this.isListening) {
@@ -681,113 +682,127 @@ class ClaudeDashboard {
     });
 
     this.recognition.onresult = (event) => {
+      let newFinal = '';
       let interim = '';
-      finalTranscript = '';
 
-      for (let i = 0; i < event.results.length; i++) {
+      for (let i = this._lastResultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         if (result.isFinal) {
-          finalTranscript += result[0].transcript;
+          newFinal += result[0].transcript;
+          this._lastResultIndex = i + 1;
         } else {
           interim += result[0].transcript;
         }
       }
 
-      // Show live transcript in toast
-      toastText.textContent = finalTranscript + (interim ? interim : '');
-      toast.classList.add('visible');
+      // Append finalized words to accumulated text
+      if (newFinal) {
+        this._dictationText += newFinal;
+        this.insertDictation(this._dictationText);
+      }
+
+      // Show interim in toast for feedback
+      toastText.textContent = interim || '...';
     };
 
     this.recognition.onend = () => {
-      // Send final transcript to active tile
-      if (finalTranscript.trim() && this.activeTileId) {
-        const tile = this.tiles.get(this.activeTileId);
-        if (tile) {
-          this.sendToTile(tile, finalTranscript.trim());
+      // Chrome kills continuous mode on silence pauses — auto-restart
+      if (this.isListening) {
+        try {
+          this._lastResultIndex = 0;
+          this.recognition.start();
+          return;
+        } catch {
+          // Fall through to stop
         }
       }
-
-      this.isListening = false;
-      micBtn.classList.remove('listening');
-      toast.querySelector('.toast-label').textContent = 'sent';
-
-      // Hide toast after a moment
-      setTimeout(() => {
-        toast.classList.remove('visible');
-        toast.querySelector('.toast-label').textContent = 'listening';
-        toastText.textContent = '';
-      }, 1500);
-
-      finalTranscript = '';
+      this.finishListening();
     };
 
     this.recognition.onerror = (event) => {
+      const msg = {
+        'not-allowed': 'Mic permission denied — check browser settings',
+        'no-speech': null, // Normal, just silence — don't stop
+        'audio-capture': 'No microphone found',
+        'network': 'Speech recognition needs internet (Chrome sends audio to Google)',
+        'aborted': null,
+      }[event.error];
+
+      if (event.error === 'no-speech' || event.error === 'aborted') return;
+
       console.warn('[voice] error:', event.error);
-      this.isListening = false;
-      micBtn.classList.remove('listening');
-      toast.classList.remove('visible');
+      if (msg) {
+        toastLabel.textContent = 'error';
+        toastText.textContent = msg;
+        setTimeout(() => this.finishListening(), 3000);
+      } else {
+        this.finishListening();
+      }
     };
   }
 
   async startListening() {
-    if (!this.recognition || !this.activeTileId) return;
-
-    const settings = this.loadMicSettings();
-    let deviceId = settings.primaryId || null;
-
-    // Test if primary device is available
-    if (deviceId) {
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const available = devices.find(d => d.deviceId === deviceId);
-        if (!available) {
-          // Primary unavailable, try fallback
-          if (settings.fallbackId) {
-            deviceId = settings.fallbackId;
-            this.showMicToast('Using fallback mic');
-          } else {
-            deviceId = null; // Use system default
-          }
-        }
-      } catch {
-        deviceId = null;
-      }
+    if (!this.recognition) return;
+    if (!this.activeTileId) {
+      this.showMicToast('Select a session first');
+      return;
     }
 
-    // Configure audio constraints
-    const constraints = {
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true
-    };
-
+    // Verify mic access
     try {
-      // Get mic stream to verify access (SpeechRecognition uses it internally)
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach(t => t.stop());
-    } catch (err) {
-      console.warn('[voice] mic access failed:', err);
-      // Try fallback
-      if (settings.fallbackId && deviceId !== settings.fallbackId) {
-        try {
-          const fallbackStream = await navigator.mediaDevices.getUserMedia({
-            audio: { deviceId: { exact: settings.fallbackId } }
-          });
-          fallbackStream.getTracks().forEach(t => t.stop());
-          this.showMicToast('Using fallback mic');
-        } catch {
-          console.warn('[voice] fallback mic also failed');
-        }
-      }
+    } catch {
+      this.showMicToast('Mic permission denied');
+      return;
     }
 
     this.isListening = true;
-    document.getElementById('mic-btn').classList.add('listening');
+    this._dictationText = '';
+    this._lastResultIndex = 0;
 
+    document.getElementById('mic-btn').classList.add('listening');
     const toast = document.getElementById('transcript-toast');
-    toast.querySelector('.toast-text').textContent = '';
-    toast.querySelector('.toast-label').textContent = 'listening';
+    toast.querySelector('.toast-label').textContent = 'dictating';
+    toast.querySelector('.toast-text').textContent = 'speak now...';
     toast.classList.add('visible');
 
-    this.recognition.start();
+    try {
+      this.recognition.start();
+    } catch (err) {
+      console.warn('[voice] start failed:', err);
+      this.showMicToast('Could not start voice input');
+      this.isListening = false;
+      document.getElementById('mic-btn').classList.remove('listening');
+    }
+  }
+
+  stopListening() {
+    if (!this.recognition) return;
+    this.isListening = false;
+    this.recognition.stop();
+  }
+
+  finishListening() {
+    this.isListening = false;
+    document.getElementById('mic-btn').classList.remove('listening');
+    const toast = document.getElementById('transcript-toast');
+    toast.querySelector('.toast-label').textContent = 'done';
+    setTimeout(() => {
+      toast.classList.remove('visible');
+      toast.querySelector('.toast-text').textContent = '';
+    }, 1000);
+  }
+
+  // Insert dictated text into the active tile's textarea
+  insertDictation(text) {
+    if (!this.activeTileId) return;
+    const tile = this.tiles.get(this.activeTileId);
+    if (!tile) return;
+    tile.inputEl.value = text;
+    tile.inputEl.style.height = 'auto';
+    tile.inputEl.style.height = Math.min(tile.inputEl.scrollHeight, 120) + 'px';
+    tile.inputEl.focus();
   }
 
   showMicToast(message) {
@@ -799,11 +814,6 @@ class ClaudeDashboard {
         toast.classList.remove('visible');
       }
     }, 2000);
-  }
-
-  stopListening() {
-    if (!this.recognition) return;
-    this.recognition.stop();
   }
 
   /* ── Settings modal ────────────────────── */
