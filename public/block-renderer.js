@@ -1,0 +1,614 @@
+/* ──────────────────────────────────────────
+   Block Renderer — Renders JSON stream events as HTML blocks
+   ────────────────────────────────────────── */
+
+class BlockRenderer {
+  constructor(container, options = {}) {
+    this.container = container;
+    this.blocks = [];
+    this.currentAssistantBlock = null;
+    this.currentToolUse = null;
+    this.filesTouched = new Map();
+    this.onStatusChange = options.onStatusChange || (() => {});
+    this.onFilesTouchedChange = options.onFilesTouchedChange || (() => {});
+    this.autoScroll = true;
+    this.messageHistory = [];
+    this.streamBuffer = '';
+  }
+
+  /* ── Event dispatcher ─────────────────── */
+
+  handleEvent(event) {
+    switch (event.type) {
+      case 'system':
+        this.handleSystem(event);
+        break;
+      case 'stream_event':
+        this.handleStreamEvent(event);
+        break;
+      case 'assistant':
+        this.handleAssistant(event);
+        break;
+      case 'user':
+        this.handleUser(event);
+        break;
+      case 'tool_progress':
+        this.handleToolProgress(event);
+        break;
+      case 'tool_use_summary':
+        this.handleToolUseSummary(event);
+        break;
+      case 'result':
+        this.handleResult(event);
+        break;
+    }
+  }
+
+  /* ── System events ───────────────────── */
+
+  handleSystem(event) {
+    if (event.subtype === 'init') {
+      this.sessionId = event.session_id;
+      this.model = event.model;
+      this.onStatusChange('running');
+    }
+  }
+
+  /* ── Stream events (partial messages) ── */
+
+  handleStreamEvent(event) {
+    const raw = event.event;
+    if (!raw) return;
+
+    switch (raw.type) {
+      case 'content_block_start': {
+        const block = raw.content_block;
+        if (block.type === 'text') {
+          this.currentAssistantBlock = this.addBlock('assistant', { text: '' });
+          this.streamBuffer = '';
+          this.onStatusChange('running');
+        } else if (block.type === 'tool_use') {
+          this.currentToolUse = {
+            id: block.id,
+            name: block.name,
+            inputJson: '',
+          };
+        }
+        break;
+      }
+
+      case 'content_block_delta': {
+        const delta = raw.delta;
+        if (delta.type === 'text_delta' && this.currentAssistantBlock) {
+          this.streamBuffer += delta.text;
+          this.updateAssistantBlock(this.currentAssistantBlock, this.streamBuffer);
+        } else if (delta.type === 'input_json_delta' && this.currentToolUse) {
+          this.currentToolUse.inputJson += delta.partial_json;
+        }
+        break;
+      }
+
+      case 'content_block_stop': {
+        if (this.currentToolUse) {
+          let input = {};
+          try { input = JSON.parse(this.currentToolUse.inputJson); } catch (_) {}
+          this.renderToolUse(this.currentToolUse.name, this.currentToolUse.id, input);
+          this.currentToolUse = null;
+        }
+        if (this.currentAssistantBlock) {
+          this.finalizeAssistantBlock(this.currentAssistantBlock, this.streamBuffer);
+          this.currentAssistantBlock = null;
+          this.streamBuffer = '';
+        }
+        break;
+      }
+
+      case 'message_delta': {
+        if (raw.delta?.stop_reason === 'end_turn') {
+          this.onStatusChange('needs-input');
+        }
+        break;
+      }
+    }
+  }
+
+  /* ── Complete assistant message ────────── */
+
+  handleAssistant(event) {
+    const msg = event.message;
+    if (!msg || !msg.content) return;
+
+    for (const block of msg.content) {
+      if (block.type === 'tool_result') {
+        this.renderToolResult(block);
+      }
+    }
+  }
+
+  /* ── User message ─────────────────────── */
+
+  handleUser(event) {
+    if (event.isSynthetic) return;
+
+    const msg = event.message;
+    let text = '';
+    if (typeof msg.content === 'string') {
+      text = msg.content;
+    } else if (Array.isArray(msg.content)) {
+      text = msg.content
+        .filter(b => b.type === 'text')
+        .map(b => b.text)
+        .join('\n');
+    }
+
+    if (text && event.tool_use_result === undefined) {
+      this.addBlock('user', { text });
+    } else if (event.tool_use_result !== undefined) {
+      this.renderToolResultFromUser(event);
+    }
+  }
+
+  /* ── Tool progress ────────────────────── */
+
+  handleToolProgress(event) {
+    this.updateProgress(event.tool_name, event.elapsed_time_seconds);
+  }
+
+  handleToolUseSummary(event) {
+    // Update summary on existing tool block if present
+  }
+
+  /* ── Result ───────────────────────────── */
+
+  handleResult(event) {
+    if (event.subtype === 'success') {
+      this.onStatusChange('idle');
+    } else {
+      this.onStatusChange('exited');
+      this.addBlock('error', { text: event.errors?.join('\n') || 'Session ended with error' });
+    }
+  }
+
+  /* ── Block creation ───────────────────── */
+
+  addBlock(type, data) {
+    const blockId = `block-${this.blocks.length}`;
+    const el = document.createElement('div');
+    el.className = `block block-${type}`;
+    el.id = blockId;
+    el.dataset.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    this.blocks.push({ id: blockId, type, data, el });
+    this.container.appendChild(el);
+
+    this.renderBlock(el, type, data);
+    this.scrollToBottom();
+
+    return { id: blockId, el, data };
+  }
+
+  renderBlock(el, type, data) {
+    switch (type) {
+      case 'user':
+        el.innerHTML = `
+          <div class="block-header">
+            <span class="block-label">You</span>
+            <span class="block-timestamp">${el.dataset.timestamp}</span>
+          </div>
+          <div class="block-content">${this.escapeHtml(data.text)}</div>
+        `;
+        break;
+
+      case 'assistant':
+        el.innerHTML = `
+          <div class="block-header">
+            <span class="block-label">Claude</span>
+            <button class="copy-btn" title="Copy">📋</button>
+            <span class="block-timestamp">${el.dataset.timestamp}</span>
+          </div>
+          <div class="block-content assistant-text"></div>
+        `;
+        this.setupCopyButton(el, () => data.text);
+        break;
+
+      case 'code':
+        this.renderCodeBlock(el, data);
+        break;
+
+      case 'file-read':
+        this.renderFileReadBlock(el, data);
+        break;
+
+      case 'file-edit':
+        this.renderFileEditBlock(el, data);
+        break;
+
+      case 'bash':
+        this.renderBashBlock(el, data);
+        break;
+
+      case 'grep':
+        this.renderGrepBlock(el, data);
+        break;
+
+      case 'progress':
+        el.innerHTML = `
+          <span class="progress-spinner">⟳</span>
+          <span class="progress-text">${this.escapeHtml(data.text)}</span>
+          <span class="progress-time">${data.elapsed ? `(${data.elapsed.toFixed(1)}s)` : ''}</span>
+        `;
+        break;
+
+      case 'error':
+        el.innerHTML = `
+          <div class="block-header"><span class="block-label error-label">Error</span></div>
+          <div class="block-content error-text">${this.escapeHtml(data.text)}</div>
+        `;
+        break;
+    }
+  }
+
+  /* ── Specific block renderers ────────── */
+
+  renderCodeBlock(el, data) {
+    const lang = data.language || '';
+    const highlighted = lang
+      ? hljs.highlight(data.code, { language: lang, ignoreIllegals: true }).value
+      : hljs.highlightAuto(data.code).value;
+
+    const lines = data.code.split('\n');
+    const lineNums = lines.map((_, i) => `<span class="line-num">${i + 1}</span>`).join('\n');
+
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label">${lang || 'code'}</span>
+        <button class="copy-btn" title="Copy code">📋</button>
+      </div>
+      <div class="code-wrapper">
+        <pre class="line-numbers">${lineNums}</pre>
+        <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
+      </div>
+    `;
+    this.setupCopyButton(el, () => data.code);
+  }
+
+  renderFileReadBlock(el, data) {
+    const lineCount = data.content.split('\n').length;
+    const previewLines = 5;
+    const preview = data.content.split('\n').slice(0, previewLines).join('\n');
+    const isLong = lineCount > previewLines;
+    const lang = this.detectLanguage(data.path);
+
+    const highlighted = lang
+      ? hljs.highlight(preview, { language: lang, ignoreIllegals: true }).value
+      : this.escapeHtml(preview);
+
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label">Read: ${this.escapeHtml(data.path)}</span>
+        <span class="block-meta">(${lineCount} lines)</span>
+        <button class="copy-btn" title="Copy file content">📋</button>
+        ${isLong ? '<button class="collapse-btn" title="Expand">▼</button>' : ''}
+      </div>
+      <div class="code-wrapper">
+        <pre class="code-content"><code class="hljs">${highlighted}</code></pre>
+      </div>
+      ${isLong ? `<div class="collapse-hint">▼ ${lineCount - previewLines} more lines</div>` : ''}
+    `;
+
+    el.classList.add('collapsed');
+    this.setupCopyButton(el, () => data.content);
+    this.trackFile(data.path, 'read', el.id);
+
+    if (isLong) {
+      const fullHighlighted = lang
+        ? hljs.highlight(data.content, { language: lang, ignoreIllegals: true }).value
+        : this.escapeHtml(data.content);
+
+      this.setupCollapse(el, highlighted, fullHighlighted);
+    }
+  }
+
+  renderFileEditBlock(el, data) {
+    const diffHtml = this.renderDiff(data.old_string || '', data.new_string || '');
+
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label">Edit: ${this.escapeHtml(data.path)}</span>
+        <button class="copy-btn" title="Copy new content">📋</button>
+      </div>
+      <div class="diff-content">${diffHtml}</div>
+    `;
+
+    this.setupCopyButton(el, () => data.new_string || '');
+    this.trackFile(data.path, 'edit', el.id);
+  }
+
+  renderBashBlock(el, data) {
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label">Bash</span>
+        <button class="copy-btn" title="Copy command">📋</button>
+      </div>
+      <div class="bash-command">$ ${this.escapeHtml(data.command)}</div>
+      <div class="bash-output-container">
+        <div class="bash-output"></div>
+      </div>
+    `;
+    this.setupCopyButton(el, () => data.command);
+  }
+
+  renderGrepBlock(el, data) {
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label">Grep: "${this.escapeHtml(data.pattern)}"</span>
+        <button class="copy-btn" title="Copy results">📋</button>
+        <button class="collapse-btn" title="Expand">▼</button>
+      </div>
+      <div class="code-wrapper">
+        <pre class="code-content"><code>${this.escapeHtml(data.content || '')}</code></pre>
+      </div>
+    `;
+    el.classList.add('collapsed');
+    this.setupCopyButton(el, () => data.content || '');
+  }
+
+  /* ── Tool use → block routing ─────────── */
+
+  renderToolUse(name, id, input) {
+    switch (name) {
+      case 'Read':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Reading ${input.file_path || 'file'}...` });
+        break;
+      case 'Edit':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Editing ${input.file_path || 'file'}...` });
+        break;
+      case 'Write':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Writing ${input.file_path || 'file'}...` });
+        break;
+      case 'Bash':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('bash', { command: input.command || '' });
+        break;
+      case 'Grep':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Searching for "${input.pattern || ''}"...` });
+        break;
+      case 'Glob':
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Finding files matching ${input.pattern || ''}...` });
+        break;
+      default:
+        this.pendingToolUse = { name, id, input };
+        this.addBlock('progress', { text: `Running ${name}...` });
+        break;
+    }
+  }
+
+  renderToolResultFromUser(event) {
+    const result = event.tool_use_result;
+    const pending = this.pendingToolUse;
+    if (!pending) return;
+
+    this.removeLastProgress();
+
+    const content = typeof result === 'string' ? result :
+                    (result?.content || JSON.stringify(result));
+
+    switch (pending.name) {
+      case 'Read':
+        this.addBlock('file-read', {
+          path: pending.input.file_path || 'unknown',
+          content: content,
+        });
+        break;
+      case 'Edit':
+        this.addBlock('file-edit', {
+          path: pending.input.file_path || 'unknown',
+          old_string: pending.input.old_string || '',
+          new_string: pending.input.new_string || '',
+        });
+        break;
+      case 'Write':
+        this.addBlock('file-edit', {
+          path: pending.input.file_path || 'unknown',
+          old_string: '',
+          new_string: pending.input.content || content,
+        });
+        this.trackFile(pending.input.file_path, 'create', null);
+        break;
+      case 'Bash':
+        this.updateBashOutput(content);
+        break;
+      case 'Grep':
+        this.addBlock('grep', {
+          pattern: pending.input.pattern || '',
+          content: content,
+        });
+        break;
+      default:
+        this.addBlock('code', { code: content, language: '' });
+        break;
+    }
+
+    this.pendingToolUse = null;
+  }
+
+  /* ── Assistant text streaming ──────────── */
+
+  updateAssistantBlock(block, text) {
+    const contentEl = block.el.querySelector('.assistant-text');
+    if (contentEl) {
+      contentEl.textContent = text;
+    }
+    this.scrollToBottom();
+  }
+
+  finalizeAssistantBlock(block, text) {
+    const contentEl = block.el.querySelector('.assistant-text');
+    if (contentEl) {
+      contentEl.innerHTML = marked.parse(text, { breaks: true });
+      contentEl.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
+    }
+    block.data.text = text;
+  }
+
+  /* ── Helper methods ───────────────────── */
+
+  renderDiff(oldStr, newStr) {
+    const oldLines = oldStr.split('\n');
+    const newLines = newStr.split('\n');
+    let html = '';
+
+    for (const line of oldLines) {
+      html += `<div class="diff-line diff-removed"><span class="diff-marker">-</span>${this.escapeHtml(line)}</div>`;
+    }
+    for (const line of newLines) {
+      html += `<div class="diff-line diff-added"><span class="diff-marker">+</span>${this.escapeHtml(line)}</div>`;
+    }
+    return html;
+  }
+
+  setupCopyButton(el, getContent) {
+    const btn = el.querySelector('.copy-btn');
+    if (!btn) return;
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(getContent());
+        btn.textContent = '✓';
+        setTimeout(() => { btn.textContent = '📋'; }, 1500);
+      } catch (err) {
+        console.warn('[copy] failed:', err);
+      }
+    });
+  }
+
+  setupCollapse(el, previewHtml, fullHtml) {
+    const btn = el.querySelector('.collapse-btn');
+    const codeEl = el.querySelector('.code-content code');
+    const hint = el.querySelector('.collapse-hint');
+    let expanded = false;
+
+    const toggle = () => {
+      expanded = !expanded;
+      el.classList.toggle('collapsed', !expanded);
+      codeEl.innerHTML = expanded ? fullHtml : previewHtml;
+      if (btn) btn.textContent = expanded ? '▲' : '▼';
+      if (hint) hint.style.display = expanded ? 'none' : '';
+    };
+
+    if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+    if (hint) hint.addEventListener('click', toggle);
+  }
+
+  updateProgress(toolName, elapsed) {
+    const progressBlocks = this.container.querySelectorAll('.block-progress');
+    const last = progressBlocks[progressBlocks.length - 1];
+    if (last) {
+      const timeEl = last.querySelector('.progress-time');
+      if (timeEl) timeEl.textContent = `(${elapsed.toFixed(1)}s)`;
+    }
+  }
+
+  removeLastProgress() {
+    const progressBlocks = this.container.querySelectorAll('.block-progress');
+    const last = progressBlocks[progressBlocks.length - 1];
+    if (last) last.remove();
+  }
+
+  updateBashOutput(output) {
+    const bashBlocks = this.container.querySelectorAll('.block-bash');
+    const last = bashBlocks[bashBlocks.length - 1];
+    if (last) {
+      const outputEl = last.querySelector('.bash-output');
+      if (outputEl) {
+        outputEl.textContent = output;
+        const lines = output.split('\n').length;
+        if (lines > 10) {
+          last.classList.add('collapsed');
+          const container = last.querySelector('.bash-output-container');
+          if (container && !container.querySelector('.collapse-hint')) {
+            const hint = document.createElement('div');
+            hint.className = 'collapse-hint';
+            hint.textContent = `▼ ${lines - 5} more lines`;
+            hint.addEventListener('click', () => {
+              last.classList.toggle('collapsed');
+              hint.textContent = last.classList.contains('collapsed')
+                ? `▼ ${lines - 5} more lines` : '▲ Collapse';
+            });
+            container.appendChild(hint);
+          }
+        }
+      }
+    }
+  }
+
+  trackFile(path, action, blockId) {
+    if (!path) return;
+    const existing = this.filesTouched.get(path);
+    const priority = { read: 0, edit: 1, create: 2 };
+    if (!existing || priority[action] > priority[existing.action]) {
+      this.filesTouched.set(path, { action, blockId });
+    }
+    this.onFilesTouchedChange(this.filesTouched);
+  }
+
+  scrollToBottom() {
+    if (!this.autoScroll) return;
+    requestAnimationFrame(() => {
+      this.container.scrollTop = this.container.scrollHeight;
+    });
+  }
+
+  detectLanguage(filePath) {
+    if (!filePath) return '';
+    const ext = filePath.split('.').pop().toLowerCase();
+    const map = {
+      js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript',
+      py: 'python', rb: 'ruby', go: 'go', rs: 'rust', java: 'java',
+      css: 'css', html: 'html', json: 'json', md: 'markdown',
+      sh: 'bash', bash: 'bash', zsh: 'bash', yml: 'yaml', yaml: 'yaml',
+      sql: 'sql', xml: 'xml', toml: 'toml', swift: 'swift',
+    };
+    return map[ext] || '';
+  }
+
+  escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ── Session export ───────────────────── */
+
+  exportMarkdown() {
+    let md = '';
+    for (const block of this.blocks) {
+      switch (block.type) {
+        case 'user':
+          md += `**You:** ${block.data.text}\n\n`;
+          break;
+        case 'assistant':
+          md += `**Claude:** ${block.data.text}\n\n`;
+          break;
+        case 'code':
+          md += `\`\`\`${block.data.language || ''}\n${block.data.code}\n\`\`\`\n\n`;
+          break;
+        case 'file-read':
+          md += `**Read: ${block.data.path}**\n\`\`\`\n${block.data.content}\n\`\`\`\n\n`;
+          break;
+        case 'file-edit':
+          md += `**Edit: ${block.data.path}**\n\`\`\`diff\n- ${(block.data.old_string || '').replace(/\n/g, '\n- ')}\n+ ${(block.data.new_string || '').replace(/\n/g, '\n+ ')}\n\`\`\`\n\n`;
+          break;
+        case 'bash':
+          md += `**Bash:** \`${block.data.command}\`\n\n`;
+          break;
+      }
+    }
+    return md;
+  }
+}
