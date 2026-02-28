@@ -4,6 +4,9 @@ const { WebSocketServer } = require('ws');
 const { spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
+const { writeFileSync, unlinkSync } = fs;
+const { randomUUID } = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -166,6 +169,40 @@ wss.on('connection', (ws) => {
           session.child.kill('SIGINT');
           console.log(`Session ${msg.id} interrupted`);
         }
+        break;
+      }
+
+      case 'transcribe': {
+        // msg.audio is base64 WAV data
+        const audioBuffer = Buffer.from(msg.audio, 'base64');
+        const tmpPath = path.join(os.tmpdir(), `whisper-${randomUUID()}.wav`);
+        writeFileSync(tmpPath, audioBuffer);
+
+        let apiKey;
+        try {
+          apiKey = fs.readFileSync(path.join(os.homedir(), '.env.openai'), 'utf8')
+            .split('\n').find(l => l.startsWith('OPENAI_API_KEY='))
+            ?.split('=')[1]?.trim();
+        } catch (_) {}
+
+        if (!apiKey) {
+          ws.send(JSON.stringify({ type: 'transcript', text: '', error: 'No OpenAI API key found in ~/.env.openai' }));
+          try { unlinkSync(tmpPath); } catch (_) {}
+          break;
+        }
+
+        const { execSync } = require('child_process');
+        try {
+          const result = execSync(`curl -s https://api.openai.com/v1/audio/transcriptions \
+      -H "Authorization: Bearer ${apiKey}" \
+      -F "file=@${tmpPath}" \
+      -F "model=whisper-1"`, { encoding: 'utf8', timeout: 30000 });
+          const parsed = JSON.parse(result);
+          ws.send(JSON.stringify({ type: 'transcript', text: parsed.text || '' }));
+        } catch (err) {
+          ws.send(JSON.stringify({ type: 'transcript', text: '', error: err.message }));
+        }
+        try { unlinkSync(tmpPath); } catch (_) {}
         break;
       }
 

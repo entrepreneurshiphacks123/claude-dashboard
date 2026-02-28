@@ -94,6 +94,9 @@ class ClaudeDashboard {
       case 'error':
         this.onError(msg.tempId, msg.message);
         break;
+      case 'transcript':
+        this.onTranscript(msg.text, msg.error);
+        break;
     }
   }
 
@@ -750,18 +753,30 @@ class ClaudeDashboard {
     const toastText = toast.querySelector('.toast-text');
     const toastLabel = toast.querySelector('.toast-label');
 
-    if (!SpeechRecognition) {
+    // Detect which speech backend to use
+    this.speechBackend = 'none';
+    if (SpeechRecognition) {
+      try {
+        const test = new SpeechRecognition();
+        test.abort();
+        this.speechBackend = 'webspeech';
+      } catch (_) {}
+    }
+    // Always prefer Whisper if we have WebSocket (more reliable)
+    if (this.ws) {
+      this.speechBackend = 'whisper';
+    }
+
+    if (this.speechBackend === 'none') {
       micBtn.style.display = 'none';
       return;
     }
 
-    this.recognition = new SpeechRecognition();
-    this.recognition.continuous = true;
-    this.recognition.interimResults = true;
-    this.recognition.lang = 'en-US';
     this.isListening = false;
-    this._dictationText = '';     // Accumulated final text
-    this._lastResultIndex = 0;   // Track processed results
+    this._dictationText = '';
+    this._lastResultIndex = 0;
+    this.mediaRecorder = null;
+    this.audioChunks = [];
 
     micBtn.addEventListener('click', () => {
       if (this.isListening) {
@@ -770,6 +785,17 @@ class ClaudeDashboard {
         this.startListening();
       }
     });
+
+    if (this.speechBackend === 'webspeech') {
+      this.setupWebSpeech(SpeechRecognition, toastText, toastLabel);
+    }
+  }
+
+  setupWebSpeech(SpeechRecognition, toastText, toastLabel) {
+    this.recognition = new SpeechRecognition();
+    this.recognition.continuous = true;
+    this.recognition.interimResults = true;
+    this.recognition.lang = 'en-US';
 
     this.recognition.onresult = (event) => {
       let newFinal = '';
@@ -832,45 +858,72 @@ class ClaudeDashboard {
   }
 
   async startListening() {
-    if (!this.recognition) return;
     if (!this.activeTileId) {
       this.showMicToast('Select a session first');
       return;
     }
 
-    // Verify mic access
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach(t => t.stop());
-    } catch {
-      this.showMicToast('Mic permission denied');
-      return;
-    }
-
     this.isListening = true;
     this._dictationText = '';
-    this._lastResultIndex = 0;
-
     document.getElementById('mic-btn').classList.add('listening');
     const toast = document.getElementById('transcript-toast');
     toast.querySelector('.toast-label').textContent = 'dictating';
     toast.querySelector('.toast-text').textContent = 'speak now...';
     toast.classList.add('visible');
 
-    try {
-      this.recognition.start();
-    } catch (err) {
-      console.warn('[voice] start failed:', err);
-      this.showMicToast('Could not start voice input');
-      this.isListening = false;
-      document.getElementById('mic-btn').classList.remove('listening');
+    if (this.speechBackend === 'whisper') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+        this.audioChunks = [];
+        this.mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) this.audioChunks.push(e.data);
+        };
+        this.mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          if (this.audioChunks.length === 0) return;
+          const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+          const reader = new FileReader();
+          reader.onload = () => {
+            const base64 = reader.result.split(',')[1];
+            if (this.ws.readyState === WebSocket.OPEN) {
+              this.ws.send(JSON.stringify({ type: 'transcribe', audio: base64 }));
+            }
+          };
+          reader.readAsDataURL(blob);
+          toast.querySelector('.toast-text').textContent = 'transcribing...';
+        };
+        this.mediaRecorder.start();
+      } catch (err) {
+        this.showMicToast('Mic permission denied');
+        this.finishListening();
+      }
+    } else {
+      // Web Speech API path (existing code)
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop());
+      } catch {
+        this.showMicToast('Mic permission denied');
+        this.isListening = false;
+        document.getElementById('mic-btn').classList.remove('listening');
+        return;
+      }
+      this._lastResultIndex = 0;
+      try { this.recognition.start(); } catch (err) {
+        this.showMicToast('Could not start voice input');
+        this.finishListening();
+      }
     }
   }
 
   stopListening() {
-    if (!this.recognition) return;
     this.isListening = false;
-    this.recognition.stop();
+    if (this.speechBackend === 'whisper' && this.mediaRecorder?.state === 'recording') {
+      this.mediaRecorder.stop();
+    } else if (this.recognition) {
+      this.recognition.stop();
+    }
   }
 
   finishListening() {
@@ -904,6 +957,19 @@ class ClaudeDashboard {
         toast.classList.remove('visible');
       }
     }, 2000);
+  }
+
+  onTranscript(text, error) {
+    if (error) {
+      this.showMicToast(error);
+      this.finishListening();
+      return;
+    }
+    if (text) {
+      this._dictationText += (this._dictationText ? ' ' : '') + text;
+      this.insertDictation(this._dictationText);
+    }
+    this.finishListening();
   }
 
   /* ── Settings modal ────────────────────── */
