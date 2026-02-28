@@ -999,7 +999,7 @@ body {
 .line-numbers {
   display: flex;
   flex-direction: column;
-  padding: 8px 0;
+  padding: 6px 0;
   min-width: 40px;
   text-align: right;
   border-right: 1px solid var(--block-border);
@@ -1019,7 +1019,7 @@ body {
 
 .code-content {
   flex: 1;
-  padding: 8px;
+  padding: 6px;
   overflow-x: auto;
   font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 13px;
@@ -1068,7 +1068,7 @@ body {
 }
 
 .block-file-edit .block-header {
-  padding: 8px 12px;
+  padding: 5px 10px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--block-border);
 }
@@ -1080,7 +1080,7 @@ body {
 }
 
 .diff-line {
-  padding: 1px 12px;
+  padding: 0 10px;
   white-space: pre-wrap;
   word-wrap: break-word;
 }
@@ -1110,13 +1110,13 @@ body {
 }
 
 .block-bash .block-header {
-  padding: 8px 12px;
+  padding: 5px 10px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--block-border);
 }
 
 .bash-command {
-  padding: 8px 12px;
+  padding: 5px 10px;
   font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.4;
@@ -1131,7 +1131,7 @@ body {
 }
 
 .bash-output {
-  padding: 8px 12px;
+  padding: 5px 10px;
   font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.4;
@@ -1153,7 +1153,7 @@ body {
 }
 
 .block-grep .block-header {
-  padding: 8px 12px;
+  padding: 5px 10px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--block-border);
 }
