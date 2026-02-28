@@ -1079,14 +1079,14 @@ class ClaudeDashboard {
   /* ── Chat helpers ──────────────────────── */
 
   sendToTile(tile, text) {
-    if (!tile || tile.status === 'running') return;
+    if (!tile) return;
     tile.messageHistory.push(text);
     tile.historyIndex = tile.messageHistory.length;
     if (tile.sessionId && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'input', id: tile.sessionId, text }));
     }
     tile.renderer.addBlock('user', { text });
-    this.setTileStatus(tile, 'running');
+    if (tile.status !== 'running') this.setTileStatus(tile, 'running');
   }
 
   updateFilesStrip(tile, filesTouched) {

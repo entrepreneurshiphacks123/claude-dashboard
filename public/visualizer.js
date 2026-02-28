@@ -301,7 +301,8 @@ class NeuralVisualizer {
   addRegion(tileId) {
     const nodeId = `session-${tileId}`;
     const node = new GraphNode(this.scene, nodeId, 'session', `Session`);
-    node.pos.set(0, 0, 0);
+    const idx = this.sessionNodes.size;
+    node.pos.set(idx * 100 - (this.sessionNodes.size > 0 ? 50 : 0), 0, 0);
     node.pinned = true;
     this.nodes.set(nodeId, node);
     this.sessionNodes.set(tileId, node);

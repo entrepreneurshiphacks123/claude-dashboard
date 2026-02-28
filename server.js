@@ -191,18 +191,26 @@ wss.on('connection', (ws) => {
           break;
         }
 
-        const { execSync } = require('child_process');
-        try {
-          const result = execSync(`curl -s https://api.openai.com/v1/audio/transcriptions \
+        const { exec } = require('child_process');
+        exec(`curl -s https://api.openai.com/v1/audio/transcriptions \
       -H "Authorization: Bearer ${apiKey}" \
       -F "file=@${tmpPath}" \
-      -F "model=whisper-1"`, { encoding: 'utf8', timeout: 30000 });
-          const parsed = JSON.parse(result);
-          ws.send(JSON.stringify({ type: 'transcript', text: parsed.text || '' }));
-        } catch (err) {
-          ws.send(JSON.stringify({ type: 'transcript', text: '', error: err.message }));
-        }
-        try { unlinkSync(tmpPath); } catch (_) {}
+      -F "model=whisper-1"`,
+          { timeout: 30000 },
+          (err, stdout) => {
+            try { unlinkSync(tmpPath); } catch (_) {}
+            if (err) {
+              ws.send(JSON.stringify({ type: 'transcript', text: '', error: err.message }));
+              return;
+            }
+            try {
+              const parsed = JSON.parse(stdout);
+              ws.send(JSON.stringify({ type: 'transcript', text: parsed.text || '' }));
+            } catch (e) {
+              ws.send(JSON.stringify({ type: 'transcript', text: '', error: 'Invalid API response' }));
+            }
+          }
+        );
         break;
       }
 
