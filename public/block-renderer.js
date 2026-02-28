@@ -130,6 +130,32 @@ class BlockRenderer {
     if (event.isSynthetic) return;
 
     const msg = event.message;
+
+    // Detect tool result content blocks (SDK sends these as user-role messages)
+    if (Array.isArray(msg.content)) {
+      const hasToolResult = msg.content.some(b => b.type === 'tool_result');
+      if (hasToolResult) {
+        // Route each tool_result to the proper renderer
+        for (const block of msg.content) {
+          if (block.type === 'tool_result') {
+            this.renderToolResultFromUser({
+              tool_use_result: block.content,
+              tool_use_id: block.tool_use_id,
+              is_error: block.is_error,
+            });
+          }
+        }
+        return; // Don't render as user message
+      }
+    }
+
+    // Check for legacy tool_use_result property
+    if (event.tool_use_result !== undefined) {
+      this.renderToolResultFromUser(event);
+      return;
+    }
+
+    // Extract actual user text
     let text = '';
     if (typeof msg.content === 'string') {
       text = msg.content;
@@ -140,10 +166,8 @@ class BlockRenderer {
         .join('\n');
     }
 
-    if (text && event.tool_use_result === undefined) {
+    if (text) {
       this.addBlock('user', { text });
-    } else if (event.tool_use_result !== undefined) {
-      this.renderToolResultFromUser(event);
     }
   }
 
@@ -394,9 +418,18 @@ class BlockRenderer {
       case 'Glob':
         block = this.addBlock('progress', { text: `Finding files matching ${input.pattern || ''}...`, toolUseId: id });
         break;
-      default:
-        block = this.addBlock('progress', { text: `Running ${name}...`, toolUseId: id });
+      default: {
+        // MCP tools: show readable plugin + tool name
+        let label = name;
+        if (name.startsWith('mcp__')) {
+          const parts = name.split('__');
+          const plugin = parts.length > 2 ? parts[2] : parts[1];
+          const tool = parts[parts.length - 1];
+          label = `[${plugin}] ${tool.replace(/_/g, ' ')}`;
+        }
+        block = this.addBlock('progress', { text: `Running ${label}...`, toolUseId: id });
         break;
+      }
     }
     this.pendingToolUses.set(id, { name, id, input, blockEl: block?.el });
   }
