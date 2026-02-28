@@ -177,7 +177,7 @@ class ClaudeDashboard {
 
     const sendMessage = () => {
       const text = textarea.value.trim();
-      if (!text || tile.status === 'running') return;
+      if (!text) return;
       tile.messageHistory.push(text);
       tile.historyIndex = tile.messageHistory.length;
       if (tile.sessionId && this.ws.readyState === WebSocket.OPEN) {
@@ -186,7 +186,7 @@ class ClaudeDashboard {
       tile.renderer.addBlock('user', { text });
       textarea.value = '';
       textarea.style.height = 'auto';
-      this.setTileStatus(tile, 'running');
+      if (tile.status !== 'running') this.setTileStatus(tile, 'running');
     };
 
     textarea.addEventListener('keydown', (e) => {
