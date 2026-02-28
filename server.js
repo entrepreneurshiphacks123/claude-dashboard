@@ -59,6 +59,7 @@ wss.on('connection', (ws) => {
             '--output-format', 'stream-json',
             '--include-partial-messages',
             '--verbose',
+            '--allowedTools', 'Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,AskUserQuestion',
           ], {
             cwd,
             env: {

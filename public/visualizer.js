@@ -1,31 +1,22 @@
 /* ──────────────────────────────────────────
-   Neural Cortex Visualizer
-   4D neural network rendered as a Three.js background
-   Driven by dashboard session activity
+   Neural Cortex Visualizer v4
+   Soft glowing orbs — one per conversation
+   Energy trails between hubs, particle clouds
    ────────────────────────────────────────── */
 
 // ═══════════════════════════════════════
-//  STATE DEFINITIONS
+//  CONSTANTS
 // ═══════════════════════════════════════
-const VIS_STATES = {
-  idle:       { intensity: 0.12, speed: 0.15, glow: 0.2,  fireRate: 0.002, neuronCap: 250,  synapseDist: 60,  wDrift: 0.0003, coreScale: 1.0 },
-  thinking:   { intensity: 0.40, speed: 0.40, glow: 0.5,  fireRate: 0.008, neuronCap: 400,  synapseDist: 75,  wDrift: 0.0008, coreScale: 1.15 },
-  processing: { intensity: 0.72, speed: 0.80, glow: 0.8,  fireRate: 0.020, neuronCap: 600,  synapseDist: 90,  wDrift: 0.0018, coreScale: 1.35 },
-  eureka:     { intensity: 1.00, speed: 1.40, glow: 1.0,  fireRate: 0.040, neuronCap: 900,  synapseDist: 110, wDrift: 0.0035, coreScale: 1.6  }
-};
 
-const VIS_PALETTES = [
-  { name: 'Cortex',     color: null, hex: '#4db3ff' },
-  { name: 'Limbic',     color: null, hex: '#b366ff' },
-  { name: 'Cerebellum', color: null, hex: '#ff8c4d' },
-  { name: 'Thalamus',   color: null, hex: '#4dffb3' },
-  { name: 'Amygdala',   color: null, hex: '#ff4d8c' },
-  { name: 'Hippocampus',color: null, hex: '#ffd940' },
-];
+const VIS_STATES = {
+  idle:       { intensity: 0.25, speed: 0.3,  glow: 0.4,  fireRate: 0.005, coreScale: 1.0 },
+  thinking:   { intensity: 0.45, speed: 0.5,  glow: 0.55, fireRate: 0.010, coreScale: 1.15 },
+  processing: { intensity: 0.75, speed: 0.9,  glow: 0.8,  fireRate: 0.025, coreScale: 1.35 },
+  eureka:     { intensity: 1.00, speed: 1.5,  glow: 1.0,  fireRate: 0.045, coreScale: 1.6 },
+};
 
 const STATE_PRIORITY = { idle: 0, thinking: 1, processing: 2, eureka: 3 };
 
-// Map dashboard tile status → visualizer state
 const STATUS_TO_VIS = {
   connecting: 'thinking',
   running: 'processing',
@@ -34,362 +25,402 @@ const STATUS_TO_VIS = {
   exited: 'idle',
 };
 
-// ═══════════════════════════════════════
-//  4D MATH
-// ═══════════════════════════════════════
-let wPhase = 0;
-
-function project4Dto3D(x, y, z, w) {
-  const cosW = Math.cos(wPhase);
-  const sinW = Math.sin(wPhase);
-  const z2 = z * cosW - w * sinW;
-  const w2 = z * sinW + w * cosW;
-  const scale = 2.0 / (2.0 + w2 * 0.3);
-  return { x: x * scale, y: y * scale, z: z2 * scale, w4: w2, scale };
-}
+const HUB_COLORS = [
+  '#00ccff', '#00aaff', '#00eeff', '#3399ff', '#00ddbb', '#55bbff',
+];
 
 function visLerp(a, b, t) { return a + (b - a) * t; }
 
-// ═══════════════════════════════════════
-//  NEURON
-// ═══════════════════════════════════════
-class Neuron {
-  constructor(hub, isCore = false) {
-    this.hub = hub;
-    this.isCore = isCore;
-    const spread = isCore ? 15 : 140;
-    this.x4 = (Math.random() - 0.5) * spread;
-    this.y4 = (Math.random() - 0.5) * spread;
-    this.z4 = (Math.random() - 0.5) * spread;
-    this.w4 = (Math.random() - 0.5) * spread * 0.8;
-    this.vx = (Math.random() - 0.5) * 0.1;
-    this.vy = (Math.random() - 0.5) * 0.1;
-    this.vz = (Math.random() - 0.5) * 0.1;
-    this.vw = (Math.random() - 0.5) * 0.08;
-    this.orbitAngle = Math.random() * Math.PI * 2;
-    this.orbitTilt = (Math.random() - 0.5) * Math.PI;
-    this.orbitRadius = isCore ? 5 + Math.random() * 10 : 30 + Math.random() * 120;
-    this.orbitSpeed = (Math.random() - 0.5) * 0.006;
-    this.age = 0;
-    this.maxLife = isCore ? Infinity : 400 + Math.random() * 800;
-    this.life = 1;
-    this.pulsePhase = Math.random() * Math.PI * 2;
-    this.mesh = null;
-    this.glowMesh = null;
-    this.projected = { x: 0, y: 0, z: 0, w4: 0, scale: 1 };
-  }
+// ── Shared radial gradient textures ──
+// Creates a soft circle that fades from center to edge
 
-  init() {
-    const geo = new THREE.SphereGeometry(0.5, 4, 4);
-    const mat = new THREE.MeshBasicMaterial({
-      color: this.hub.palette.color, transparent: true, opacity: 0.8
-    });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.hub.group.add(this.mesh);
-
-    const spriteMat = new THREE.SpriteMaterial({
-      color: this.hub.palette.color, transparent: true, opacity: 0.15,
-      blending: THREE.AdditiveBlending
-    });
-    this.glowMesh = new THREE.Sprite(spriteMat);
-    this.glowMesh.scale.set(6, 6, 1);
-    this.hub.group.add(this.glowMesh);
-  }
-
-  update(time, params) {
-    this.age++;
-    if (!this.isCore) {
-      this.life = Math.max(0, 1 - this.age / this.maxLife);
-      if (this.life <= 0) return false;
-    }
-    this.orbitAngle += this.orbitSpeed * params.speed;
-    const tx = Math.cos(this.orbitAngle) * Math.cos(this.orbitTilt) * this.orbitRadius;
-    const ty = Math.sin(this.orbitAngle) * this.orbitRadius;
-    const tz = Math.cos(this.orbitAngle) * Math.sin(this.orbitTilt) * this.orbitRadius * 0.6;
-    const tw = Math.sin(this.orbitAngle * 0.7) * this.orbitRadius * 0.4;
-    this.vx += (tx - this.x4) * 0.001 * params.speed;
-    this.vy += (ty - this.y4) * 0.001 * params.speed;
-    this.vz += (tz - this.z4) * 0.001 * params.speed;
-    this.vw += (tw - this.w4) * 0.001 * params.speed;
-    const turb = params.intensity * 0.04;
-    this.vx += (Math.random() - 0.5) * turb;
-    this.vy += (Math.random() - 0.5) * turb;
-    this.vz += (Math.random() - 0.5) * turb;
-    this.vw += (Math.random() - 0.5) * turb * 0.7;
-    this.vx *= 0.97; this.vy *= 0.97; this.vz *= 0.97; this.vw *= 0.97;
-    this.x4 += this.vx; this.y4 += this.vy; this.z4 += this.vz; this.w4 += this.vw;
-    this.projected = project4Dto3D(this.x4, this.y4, this.z4, this.w4);
-
-    if (this.mesh) {
-      this.mesh.position.set(this.projected.x, this.projected.y, this.projected.z);
-      const pulse = Math.sin(time * 0.003 * params.speed + this.pulsePhase) * 0.3 + 0.7;
-      const s = (0.3 + this.projected.scale * 0.4) * (this.isCore ? 1.5 : 1) * pulse;
-      this.mesh.scale.setScalar(s);
-      this.mesh.material.opacity = this.life * (0.5 + params.glow * 0.5) * this.projected.scale;
-      this.glowMesh.position.copy(this.mesh.position);
-      const glowSize = (3 + params.intensity * 10) * this.projected.scale * pulse;
-      this.glowMesh.scale.set(glowSize, glowSize, 1);
-      this.glowMesh.material.opacity = this.life * params.glow * 0.12 * this.projected.scale;
-    }
-    return true;
-  }
-
-  destroy() {
-    if (this.mesh) {
-      this.hub.group.remove(this.mesh);
-      this.hub.group.remove(this.glowMesh);
-      this.mesh.geometry.dispose();
-      this.mesh.material.dispose();
-      this.glowMesh.material.dispose();
-    }
-  }
+function makeGlowTexture(size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.15, 'rgba(255,255,255,0.8)');
+  g.addColorStop(0.4, 'rgba(255,255,255,0.3)');
+  g.addColorStop(0.7, 'rgba(255,255,255,0.08)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
 }
 
-// ═══════════════════════════════════════
-//  SYNAPSE FIRE
-// ═══════════════════════════════════════
-class SynapseFire {
-  constructor(hub, from, to, params) {
-    this.hub = hub;
-    this.from = from;
-    this.to = to;
-    this.t = 0;
-    this.speed = 0.006 + Math.random() * 0.012;
-    const mat = new THREE.SpriteMaterial({
-      color: hub.palette.color, transparent: true, opacity: 0.6,
-      blending: THREE.AdditiveBlending
-    });
-    this.sprite = new THREE.Sprite(mat);
-    this.sprite.scale.set(2, 2, 1);
-    hub.group.add(this.sprite);
-  }
-
-  update(params) {
-    this.t += this.speed * params.speed * 1.5;
-    if (this.t >= 1) return false;
-    const alpha = Math.sin(this.t * Math.PI);
-    const fp = this.from.projected, tp = this.to.projected;
-    this.sprite.position.set(
-      fp.x + (tp.x - fp.x) * this.t,
-      fp.y + (tp.y - fp.y) * this.t,
-      fp.z + (tp.z - fp.z) * this.t
-    );
-    const s = (1.5 + params.intensity * 3) * alpha;
-    this.sprite.scale.set(s, s, 1);
-    this.sprite.material.opacity = alpha * (0.3 + params.glow * 0.5);
-    return true;
-  }
-
-  destroy() {
-    this.hub.group.remove(this.sprite);
-    this.sprite.material.dispose();
-  }
+function makePointTexture(size = 64) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.3, 'rgba(255,255,255,0.6)');
+  g.addColorStop(0.6, 'rgba(255,255,255,0.15)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
 }
 
+// Create textures once, reuse everywhere
+const GLOW_TEX = makeGlowTexture(256);
+const POINT_TEX = makePointTexture(64);
+
 // ═══════════════════════════════════════
-//  BRAIN HUB (region)
+//  GLOW ORB — Soft pulsing sphere of light per conversation
 // ═══════════════════════════════════════
-class BrainHub {
-  constructor(scene, position, paletteIdx) {
+
+class GlowOrb {
+  constructor(scene, position, colorHex, index) {
     this.scene = scene;
-    this.palette = VIS_PALETTES[paletteIdx % VIS_PALETTES.length];
-    this.paletteIdx = paletteIdx;
+    this.color = new THREE.Color(colorHex);
+    this.hex = colorHex;
+    this.index = index;
+    this.targetPos = position.clone();
     this.group = new THREE.Group();
     this.group.position.copy(position);
-    this.targetPos = position.clone();
     scene.add(this.group);
-    this.neurons = [];
-    this.fires = [];
-    this.synapseLines = null;
 
-    // Core glow
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: this.palette.color, transparent: true, opacity: 0.04,
-      blending: THREE.AdditiveBlending
+    // ── Core glow — big, soft, bright ──
+    this.coreMat = new THREE.SpriteMaterial({
+      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    this.coreMesh = new THREE.Mesh(new THREE.SphereGeometry(8, 16, 16), coreMat);
-    this.group.add(this.coreMesh);
+    this.core = new THREE.Sprite(this.coreMat);
+    this.core.scale.set(80, 80, 1);
+    this.group.add(this.core);
 
-    // Aura
-    const auraMat = new THREE.SpriteMaterial({
-      color: this.palette.color, transparent: true, opacity: 0.06,
-      blending: THREE.AdditiveBlending
+    // ── Mid aura — softer ring ──
+    const midColor = new THREE.Color(colorHex).lerp(new THREE.Color(0xffffff), 0.25);
+    this.midMat = new THREE.SpriteMaterial({
+      map: GLOW_TEX, color: midColor, transparent: true, opacity: 0.25,
+      blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    this.aura = new THREE.Sprite(auraMat);
-    this.aura.scale.set(80, 80, 1);
+    this.mid = new THREE.Sprite(this.midMat);
+    this.mid.scale.set(160, 160, 1);
+    this.group.add(this.mid);
+
+    // ── Outer aura — very large, visible glow ──
+    this.auraMat = new THREE.SpriteMaterial({
+      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.aura = new THREE.Sprite(this.auraMat);
+    this.aura.scale.set(280, 280, 1);
     this.group.add(this.aura);
 
-    // Rings
-    this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(45, 46, 64),
-      new THREE.MeshBasicMaterial({ color: this.palette.color, transparent: true, opacity: 0.05, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-    );
-    this.group.add(this.ring);
-    this.ring2 = new THREE.Mesh(
-      new THREE.RingGeometry(65, 66, 64),
-      new THREE.MeshBasicMaterial({ color: this.palette.color, transparent: true, opacity: 0.03, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-    );
-    this.ring2.rotation.x = Math.PI * 0.4;
-    this.ring2.rotation.y = Math.PI * 0.2;
-    this.group.add(this.ring2);
-
-    // Synapse line material
-    this.synapseMat = new THREE.LineBasicMaterial({
-      color: this.palette.color, transparent: true, opacity: 0.06,
-      blending: THREE.AdditiveBlending
+    // ── Particle cloud — drifting points around the orb ──
+    this.cloudCount = 120;
+    const cloudPos = new Float32Array(this.cloudCount * 3);
+    this.cloudVelocities = new Float32Array(this.cloudCount * 3);
+    this.cloudPhases = new Float32Array(this.cloudCount);
+    for (let i = 0; i < this.cloudCount; i++) {
+      // Distribute in a sphere around center
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const r = 20 + Math.random() * 55;
+      cloudPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+      cloudPos[i * 3 + 1] = Math.sin(phi) * Math.sin(theta) * r;
+      cloudPos[i * 3 + 2] = Math.cos(phi) * r;
+      this.cloudVelocities[i * 3] = (Math.random() - 0.5) * 0.08;
+      this.cloudVelocities[i * 3 + 1] = (Math.random() - 0.5) * 0.08;
+      this.cloudVelocities[i * 3 + 2] = (Math.random() - 0.5) * 0.08;
+      this.cloudPhases[i] = Math.random() * Math.PI * 2;
+    }
+    const cloudGeo = new THREE.BufferGeometry();
+    cloudGeo.setAttribute('position', new THREE.BufferAttribute(cloudPos, 3));
+    this.cloudMat = new THREE.PointsMaterial({
+      map: POINT_TEX, color: this.color, size: 2, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false,
     });
+    this.cloud = new THREE.Points(cloudGeo, this.cloudMat);
+    this.group.add(this.cloud);
 
-    // Initial neurons
-    for (let i = 0; i < 5; i++) {
-      const n = new Neuron(this, true);
-      n.init();
-      this.neurons.push(n);
-    }
-    for (let i = 0; i < 200; i++) {
-      const n = new Neuron(this);
-      n.init();
-      this.neurons.push(n);
-    }
+    // ── Breathing phase offset ──
+    this.breatheOffset = index * 1.3;
   }
 
   update(time, params) {
+    // Drift toward target position
     this.group.position.lerp(this.targetPos, 0.02);
 
-    // Core breathing
-    const breath = Math.sin(time * 0.0015 + this.paletteIdx * 2) * 0.3 + 1;
-    this.coreMesh.scale.setScalar(params.coreScale * breath);
-    this.coreMesh.material.opacity = 0.03 + params.glow * 0.06;
-    this.aura.scale.setScalar(60 + params.intensity * 60);
-    this.aura.material.opacity = 0.04 + params.intensity * 0.08;
+    // ── Layered pulse: slow breath + quick heartbeat ──
+    const breath = Math.sin(time * 0.0015 * params.speed + this.breatheOffset) * 0.3 + 0.7;
+    const heartbeat = Math.pow(Math.sin(time * 0.004 * params.speed + this.breatheOffset), 2) * 0.15;
+    const pulse = breath + heartbeat;
 
-    // Rings rotate
-    this.ring.rotation.z += 0.001 * params.speed;
-    this.ring.rotation.x += 0.0005 * params.speed;
-    this.ring.material.opacity = 0.03 + params.glow * 0.05;
-    this.ring2.rotation.z -= 0.0007 * params.speed;
-    this.ring2.material.opacity = 0.02 + params.glow * 0.04;
+    // ── Core — big and bright ──
+    const coreSize = (70 + params.intensity * 40) * params.coreScale * pulse;
+    this.core.scale.set(coreSize, coreSize, 1);
+    this.coreMat.opacity = 0.5 + params.glow * 0.35 + heartbeat * 0.2;
 
-    // Spawn neurons
-    const cap = Math.floor(params.neuronCap);
-    if (this.neurons.length < cap && Math.random() < params.fireRate * 3) {
-      const n = new Neuron(this);
-      n.init();
-      this.neurons.push(n);
-    }
+    // ── Mid aura ──
+    const midSize = coreSize * 2.2;
+    this.mid.scale.set(midSize, midSize, 1);
+    this.midMat.opacity = 0.15 + params.glow * 0.2 + heartbeat * 0.1;
 
-    // Update neurons
-    const dead = [];
-    this.neurons = this.neurons.filter(n => {
-      if (n.update(time, params)) return true;
-      dead.push(n);
-      return false;
-    });
-    dead.forEach(n => n.destroy());
+    // ── Outer aura — slow swell ──
+    const outerPulse = Math.sin(time * 0.0008 + this.breatheOffset * 2) * 0.15 + 0.85;
+    const auraSize = (220 + params.intensity * 120) * outerPulse;
+    this.aura.scale.set(auraSize, auraSize, 1);
+    this.auraMat.opacity = 0.07 + params.intensity * 0.1 + heartbeat * 0.04;
 
-    // Synapse lines
-    if (this.synapseLines) {
-      this.group.remove(this.synapseLines);
-      this.synapseLines.geometry.dispose();
-      this.synapseLines = null;
-    }
-    const linePoints = [];
-    let synCount = 0;
-    const dist2 = params.synapseDist * params.synapseDist;
-    for (let i = 0; i < this.neurons.length; i++) {
-      const a = this.neurons[i];
-      for (let j = i + 1; j < this.neurons.length; j++) {
-        const b = this.neurons[j];
-        const dx = a.projected.x - b.projected.x;
-        const dy = a.projected.y - b.projected.y;
-        const dz = a.projected.z - b.projected.z;
-        if (dx*dx + dy*dy + dz*dz < dist2) {
-          linePoints.push(
-            new THREE.Vector3(a.projected.x, a.projected.y, a.projected.z),
-            new THREE.Vector3(b.projected.x, b.projected.y, b.projected.z)
-          );
-          synCount++;
-          if (Math.random() < params.fireRate * 0.15 && this.fires.length < 80) {
-            this.fires.push(new SynapseFire(this, a, b, params));
-          }
-          if (synCount > 3000) break;
-        }
+    // ── Particle cloud — organic drift ──
+    const cloudArr = this.cloud.geometry.attributes.position.array;
+    for (let i = 0; i < this.cloudCount; i++) {
+      const phase = this.cloudPhases[i];
+      const turb = 0.02 + params.intensity * 0.06;
+
+      // Add slight turbulence
+      this.cloudVelocities[i * 3] += (Math.random() - 0.5) * turb;
+      this.cloudVelocities[i * 3 + 1] += (Math.random() - 0.5) * turb;
+      this.cloudVelocities[i * 3 + 2] += (Math.random() - 0.5) * turb;
+
+      // Move particles
+      cloudArr[i * 3] += this.cloudVelocities[i * 3] * params.speed;
+      cloudArr[i * 3 + 1] += this.cloudVelocities[i * 3 + 1] * params.speed;
+      cloudArr[i * 3 + 2] += this.cloudVelocities[i * 3 + 2] * params.speed;
+
+      // Pull back toward orb center (keep them orbiting)
+      const dist = Math.sqrt(cloudArr[i*3]**2 + cloudArr[i*3+1]**2 + cloudArr[i*3+2]**2);
+      const targetR = 30 + Math.sin(time * 0.001 + phase) * 20;
+      const pull = (dist - targetR) * 0.002;
+      if (dist > 0) {
+        this.cloudVelocities[i * 3] -= (cloudArr[i * 3] / dist) * pull;
+        this.cloudVelocities[i * 3 + 1] -= (cloudArr[i * 3 + 1] / dist) * pull;
+        this.cloudVelocities[i * 3 + 2] -= (cloudArr[i * 3 + 2] / dist) * pull;
       }
-      if (synCount > 3000) break;
+
+      // Damping
+      this.cloudVelocities[i * 3] *= 0.97;
+      this.cloudVelocities[i * 3 + 1] *= 0.97;
+      this.cloudVelocities[i * 3 + 2] *= 0.97;
     }
+    this.cloud.geometry.attributes.position.needsUpdate = true;
+    this.cloudMat.opacity = 0.4 + params.glow * 0.5;
+    this.cloudMat.size = 3 + params.intensity * 3.5;
 
-    if (linePoints.length > 0) {
-      this.synapseMat.opacity = 0.02 + params.intensity * 0.3;
-      this.synapseLines = new THREE.LineSegments(
-        new THREE.BufferGeometry().setFromPoints(linePoints),
-        this.synapseMat
-      );
-      this.group.add(this.synapseLines);
-    }
-
-    // Update fires
-    const deadFires = [];
-    this.fires = this.fires.filter(f => {
-      if (f.update(params)) return true;
-      deadFires.push(f);
-      return false;
-    });
-    deadFires.forEach(f => f.destroy());
-
-    return { neurons: this.neurons.length, synapses: synCount };
+    return this.cloudCount;
   }
 
   destroy() {
-    // Clean up all neurons and fires
-    this.neurons.forEach(n => n.destroy());
-    this.fires.forEach(f => f.destroy());
-    if (this.synapseLines) {
-      this.group.remove(this.synapseLines);
-      this.synapseLines.geometry.dispose();
-    }
+    this.coreMat.dispose();
+    this.midMat.dispose();
+    this.auraMat.dispose();
+    this.cloud.geometry.dispose();
+    this.cloudMat.dispose();
     this.scene.remove(this.group);
   }
 }
 
 // ═══════════════════════════════════════
-//  NEURAL VISUALIZER (main class)
+//  ENERGY CONDUIT — Flowing particles between two orbs
 // ═══════════════════════════════════════
+
+class EnergyConduit {
+  constructor(scene, orbA, orbB) {
+    this.scene = scene;
+    this.orbA = orbA;
+    this.orbB = orbB;
+    this.particles = [];
+    this.maxParticles = 20;
+
+    // Blended color
+    this.color = new THREE.Color().lerpColors(orbA.color, orbB.color, 0.5);
+  }
+
+  fire(intensity) {
+    const count = Math.floor(2 + intensity * 6);
+    for (let i = 0; i < count && this.particles.length < this.maxParticles; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.7,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(3, 3, 1);
+      const aPos = this.orbA.group.position;
+      sprite.position.copy(aPos);
+      sprite.userData = {
+        t: 0,
+        speed: 0.008 + Math.random() * 0.015,
+        wobbleX: (Math.random() - 0.5) * 25,
+        wobbleY: (Math.random() - 0.5) * 25,
+        reverse: Math.random() < 0.3, // some flow backward
+      };
+      this.scene.add(sprite);
+      this.particles.push(sprite);
+    }
+  }
+
+  update(time, params) {
+    const aPos = this.orbA.group.position;
+    const bPos = this.orbB.group.position;
+
+    const dead = [];
+    this.particles.forEach(p => {
+      p.userData.t += p.userData.speed * (1 + params.speed);
+      let t = p.userData.t;
+      if (t >= 1) { dead.push(p); return; }
+
+      if (p.userData.reverse) t = 1 - t;
+      const wobble = Math.sin(t * Math.PI * 2.5 + time * 0.004) * (1 - Math.abs(t - 0.5) * 2);
+      p.position.set(
+        aPos.x + (bPos.x - aPos.x) * t + wobble * p.userData.wobbleX * 0.3,
+        aPos.y + (bPos.y - aPos.y) * t + wobble * p.userData.wobbleY,
+        aPos.z + (bPos.z - aPos.z) * t + wobble * p.userData.wobbleX * 0.5,
+      );
+
+      const alpha = Math.sin(p.userData.t * Math.PI); // use raw t for fade
+      p.material.opacity = alpha * (0.3 + params.glow * 0.4);
+      const sz = (2 + params.intensity * 2.5) * (0.5 + alpha * 0.5);
+      p.scale.set(sz, sz, 1);
+    });
+    dead.forEach(p => {
+      this.scene.remove(p);
+      p.material.dispose();
+      this.particles.splice(this.particles.indexOf(p), 1);
+    });
+  }
+
+  destroy() {
+    this.particles.forEach(p => { this.scene.remove(p); p.material.dispose(); });
+  }
+}
+
+// ═══════════════════════════════════════
+//  AMBIENT DUST
+// ═══════════════════════════════════════
+
+class DustField {
+  constructor(scene) {
+    this.scene = scene;
+    const count = 1000;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 1000;
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 600;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 1000;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.mat = new THREE.PointsMaterial({
+      map: POINT_TEX, color: 0x3366aa, size: 1.2, transparent: true, opacity: 0.2,
+      blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    scene.add(this.points);
+  }
+
+  update(time, params) {
+    this.points.rotation.y += 0.00003;
+    this.mat.opacity = 0.12 + params.intensity * 0.18;
+  }
+
+  dispose() {
+    this.points.geometry.dispose();
+    this.mat.dispose();
+    this.scene.remove(this.points);
+  }
+}
+
+// ═══════════════════════════════════════
+//  SPARK BURST
+// ═══════════════════════════════════════
+
+class SparkPool {
+  constructor(scene) {
+    this.scene = scene;
+    this.sparks = [];
+    this.pool = [];
+  }
+
+  burst(position, count, color) {
+    for (let i = 0; i < count; i++) {
+      let spark;
+      if (this.pool.length > 0) {
+        spark = this.pool.pop();
+        spark.sprite.material.color.copy(color || new THREE.Color(0x00ddff));
+      } else {
+        const mat = new THREE.SpriteMaterial({
+          map: GLOW_TEX, color: color || 0x00ddff, transparent: true, opacity: 0.8,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        spark = { sprite: new THREE.Sprite(mat) };
+        this.scene.add(spark.sprite);
+      }
+      spark.sprite.position.copy(position);
+      spark.sprite.visible = true;
+      spark.vx = (Math.random() - 0.5) * 3.5;
+      spark.vy = (Math.random() - 0.5) * 3.5;
+      spark.vz = (Math.random() - 0.5) * 3.5;
+      spark.age = 0;
+      spark.maxAge = 25 + Math.random() * 35;
+      spark.sprite.scale.set(2.5, 2.5, 1);
+      this.sparks.push(spark);
+    }
+  }
+
+  update() {
+    const dead = [];
+    this.sparks.forEach(s => {
+      s.age++;
+      const life = 1 - s.age / s.maxAge;
+      if (life <= 0) { dead.push(s); return; }
+      s.sprite.position.x += s.vx;
+      s.sprite.position.y += s.vy;
+      s.sprite.position.z += s.vz;
+      s.vx *= 0.95; s.vy *= 0.95; s.vz *= 0.95;
+      s.sprite.material.opacity = life * 0.7;
+      s.sprite.scale.setScalar(2 * life + 0.5);
+    });
+    dead.forEach(s => {
+      s.sprite.visible = false;
+      this.sparks.splice(this.sparks.indexOf(s), 1);
+      this.pool.push(s);
+    });
+  }
+
+  dispose() {
+    [...this.sparks, ...this.pool].forEach(s => {
+      s.sprite.material.dispose();
+      this.scene.remove(s.sprite);
+    });
+  }
+}
+
+// ═══════════════════════════════════════
+//  NEURAL VISUALIZER (orchestrator)
+// ═══════════════════════════════════════
+
 class NeuralVisualizer {
   constructor(container) {
     this.container = container;
-
-    // Initialize Three.js color objects for palettes
-    VIS_PALETTES[0].color = new THREE.Color(0.3, 0.7, 1.0);
-    VIS_PALETTES[1].color = new THREE.Color(0.7, 0.4, 1.0);
-    VIS_PALETTES[2].color = new THREE.Color(1.0, 0.55, 0.3);
-    VIS_PALETTES[3].color = new THREE.Color(0.3, 1.0, 0.7);
-    VIS_PALETTES[4].color = new THREE.Color(1.0, 0.3, 0.55);
-    VIS_PALETTES[5].color = new THREE.Color(1.0, 0.85, 0.25);
-
-    this.regions = new Map(); // tileId → { hub, state }
-    this.hubs = [];
+    this.regions = new Map();   // tileId → { orb, state }
+    this.orbs = [];             // GlowOrb[]
+    this.conduits = [];         // EnergyConduit[]
     this.paletteCounter = 0;
     this.frame = 0;
+    this._totalN = 0;
+    this._totalS = 0;
 
-    // State params (lerped)
-    this.params = { ...VIS_STATES.idle, linkAlpha: VIS_STATES.idle.intensity };
-    this.target = { ...VIS_STATES.idle, linkAlpha: VIS_STATES.idle.intensity };
+    this.params = { ...VIS_STATES.idle };
+    this.target = { ...VIS_STATES.idle };
     this.currentState = 'idle';
-
-    // Conduit state
-    this.conduitLines = null;
-    this.conduitMat = null;
-    this.conduitParticles = [];
-
-    // Welcome sequence timer
+    this._eventEnergy = 0;
     this.welcomeDismissed = false;
 
     this.initScene();
-    this.initDust();
-    this.initCamera();
+    this.dust = new DustField(this.scene);
+    this.sparks = new SparkPool(this.scene);
+
     this.animate = this.animate.bind(this);
     requestAnimationFrame(this.animate);
 
-    // Auto-dismiss welcome after 4s
     setTimeout(() => this.dismissWelcome(), 4000);
   }
 
@@ -398,28 +429,20 @@ class NeuralVisualizer {
     const h = this.container.clientHeight;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x020308, 0.0008);
+    this.scene.fog = new THREE.FogExp2(0x020308, 0.0004);
 
-    this.camera = new THREE.PerspectiveCamera(60, w / h, 1, 5000);
-    this.camera.position.set(0, 0, 500);
+    this.camera = new THREE.PerspectiveCamera(50, w / h, 1, 3000);
+    this.camera.position.set(0, 10, 160);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setClearColor(0x020308, 1);
 
-    // Insert canvas into container
     const canvas = this.renderer.domElement;
     canvas.id = 'vis-canvas';
     this.container.prepend(canvas);
 
-    // Conduit material
-    this.conduitMat = new THREE.LineBasicMaterial({
-      color: 0x4488cc, transparent: true, opacity: 0.04,
-      blending: THREE.AdditiveBlending
-    });
-
-    // Resize handler — uses container dimensions
     this._onResize = () => {
       const cw = this.container.clientWidth;
       const ch = this.container.clientHeight;
@@ -429,10 +452,10 @@ class NeuralVisualizer {
     };
     addEventListener('resize', this._onResize);
 
-    // Camera drag
+    // Camera
     this.camTheta = 0;
-    this.camPhi = Math.PI * 0.45;
-    this.camDist = 500;
+    this.camPhi = Math.PI * 0.47;
+    this.camDist = 160;
     this.dragging = false;
     this.dragStart = { x: 0, y: 0 };
     this.dragTheta = 0;
@@ -452,63 +475,43 @@ class NeuralVisualizer {
     });
     addEventListener('mouseup', () => { this.dragging = false; });
     canvas.addEventListener('wheel', e => {
-      this.camDist = Math.max(200, Math.min(1200, this.camDist + e.deltaY * 0.5));
+      this.camDist = Math.max(80, Math.min(400, this.camDist + e.deltaY * 0.5));
     });
-
-    // Click to stimulate
     canvas.addEventListener('click', e => {
       if (Math.abs(e.clientX - this.dragStart.x) > 5 || Math.abs(e.clientY - this.dragStart.y) > 5) return;
       this.stimulate();
     });
   }
 
-  initDust() {
-    const count = 2000;
-    const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      pos[i*3]   = (Math.random() - 0.5) * 2500;
-      pos[i*3+1] = (Math.random() - 0.5) * 2500;
-      pos[i*3+2] = (Math.random() - 0.5) * 2500;
-    }
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.dustMat = new THREE.PointsMaterial({
-      color: 0x445566, size: 0.8, transparent: true, opacity: 0.3,
-      blending: THREE.AdditiveBlending, sizeAttenuation: true
-    });
-    this.dustField = new THREE.Points(geo, this.dustMat);
-    this.scene.add(this.dustField);
-  }
-
-  initCamera() {
-    // Defaults set in initScene
-  }
-
   // ── Public API ────────────────────────
 
   addRegion(tileId) {
     if (this.regions.has(tileId)) return;
-    if (this.hubs.length >= 6) return;
+    if (this.orbs.length >= 6) return;
 
-    const positions = this.getHubPositions(this.hubs.length + 1);
-    const hub = new BrainHub(this.scene, positions[positions.length - 1], this.paletteCounter);
+    const positions = this.getOrbPositions(this.orbs.length + 1);
+    const colorHex = HUB_COLORS[this.paletteCounter % HUB_COLORS.length];
     this.paletteCounter++;
-    this.hubs.push(hub);
-    this.regions.set(tileId, { hub, state: 'idle' });
-    this.repositionHubs();
+
+    const orb = new GlowOrb(this.scene, positions[positions.length - 1], colorHex, this.orbs.length);
+    this.orbs.push(orb);
+    this.regions.set(tileId, { orb, state: 'idle' });
+    this.repositionOrbs();
+    this.rebuildConduits();
     this.updateTags();
   }
 
   removeRegion(tileId) {
     const region = this.regions.get(tileId);
     if (!region) return;
-    const idx = this.hubs.indexOf(region.hub);
+    const idx = this.orbs.indexOf(region.orb);
     if (idx !== -1) {
-      this.hubs.splice(idx, 1);
-      region.hub.destroy();
+      this.orbs.splice(idx, 1);
+      region.orb.destroy();
     }
     this.regions.delete(tileId);
-    this.repositionHubs();
+    this.repositionOrbs();
+    this.rebuildConduits();
     this.updateTags();
     this.resolveGlobalState();
   }
@@ -521,179 +524,155 @@ class NeuralVisualizer {
   }
 
   stimulate(tileId) {
-    let hub;
+    let orb;
     if (tileId) {
       const region = this.regions.get(tileId);
-      if (region) hub = region.hub;
+      if (region) orb = region.orb;
     }
-    if (!hub && this.hubs.length > 0) {
-      hub = this.hubs[Math.floor(Math.random() * this.hubs.length)];
+    if (!orb && this.orbs.length > 0) {
+      orb = this.orbs[Math.floor(Math.random() * this.orbs.length)];
     }
-    if (!hub) return;
-    for (let i = 0; i < 30; i++) {
-      const n = new Neuron(hub);
-      n.orbitRadius = 20 + Math.random() * 60;
-      n.maxLife = 100 + Math.random() * 200;
-      n.init();
-      hub.neurons.push(n);
-    }
+    if (!orb) return;
+
+    this.sparks.burst(orb.group.position, 18, orb.color);
+    this._eventEnergy = Math.min(1, this._eventEnergy + 0.3);
+
+    // Fire conduits connected to this orb
+    this.conduits.forEach(c => {
+      if (c.orbA === orb || c.orbB === orb) c.fire(this.params.intensity);
+    });
   }
 
   getStats() {
-    return { neurons: this._totalN, synapses: this._totalS, regions: this.hubs.length };
+    return { neurons: this._totalN, synapses: this._totalS, regions: this.orbs.length };
   }
 
   dismissWelcome() {
     if (this.welcomeDismissed) return;
     this.welcomeDismissed = true;
     const el = document.getElementById('vis-welcome');
-    if (el) {
-      el.classList.add('hidden');
+    if (el) el.classList.add('hidden');
+  }
+
+  setWaveMode() {} // No-op for backward compat
+
+  // ── Event-driven reactivity ──────────
+
+  onToolUse(tileId, toolName) {
+    const region = this.regions.get(tileId);
+    if (!region) return;
+    this.sparks.burst(region.orb.group.position, 15, region.orb.color);
+    this.conduits.forEach(c => {
+      if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.7);
+    });
+    this._eventEnergy = Math.min(1, this._eventEnergy + 0.25);
+  }
+
+  onTextDelta(tileId, length) {
+    this._eventEnergy = Math.min(1, this._eventEnergy + 0.04);
+    if (Math.random() < 0.08) {
+      const region = this.regions.get(tileId);
+      if (region) {
+        this.conduits.forEach(c => {
+          if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.3);
+        });
+      }
     }
   }
 
+  onToolResult(tileId, success) {
+    const region = this.regions.get(tileId);
+    if (!region) return;
+    const color = success ? new THREE.Color(0x00ff88) : new THREE.Color(0xff4444);
+    this.sparks.burst(region.orb.group.position, 25, color);
+    this.conduits.forEach(c => {
+      if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.9);
+    });
+    this._eventEnergy = Math.min(1, this._eventEnergy + 0.35);
+  }
+
   // ── Internal ──────────────────────────
+
+  getOrbPositions(count) {
+    const spread = 140;
+    const positions = [];
+    if (count === 1) {
+      positions.push(new THREE.Vector3(0, 0, 0));
+    } else if (count === 2) {
+      positions.push(new THREE.Vector3(-spread * 0.7, 0, 0));
+      positions.push(new THREE.Vector3(spread * 0.7, 0, 0));
+    } else if (count === 3) {
+      // Horizontal row — fits the wide, short viewport
+      positions.push(new THREE.Vector3(-spread, 0, 0));
+      positions.push(new THREE.Vector3(0, 0, -spread * 0.15));
+      positions.push(new THREE.Vector3(spread, 0, 0));
+    } else {
+      // Evenly spaced horizontal row with slight depth stagger
+      const totalWidth = spread * 2.2;
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0 : (i / (count - 1)) - 0.5; // -0.5 to 0.5
+        const x = t * totalWidth;
+        const z = Math.sin(i * 1.8) * spread * 0.15; // slight depth stagger
+        const y = Math.cos(i * 2.1) * spread * 0.08; // tiny vertical wobble
+        positions.push(new THREE.Vector3(x, y, z));
+      }
+    }
+    return positions;
+  }
+
+  repositionOrbs() {
+    const positions = this.getOrbPositions(this.orbs.length);
+    this.orbs.forEach((o, i) => {
+      if (positions[i]) o.targetPos.copy(positions[i]);
+    });
+  }
+
+  rebuildConduits() {
+    this.conduits.forEach(c => c.destroy());
+    this.conduits = [];
+    for (let i = 0; i < this.orbs.length; i++) {
+      for (let j = i + 1; j < this.orbs.length; j++) {
+        this.conduits.push(new EnergyConduit(this.scene, this.orbs[i], this.orbs[j]));
+      }
+    }
+  }
 
   resolveGlobalState() {
     let maxPriority = 0;
     let maxState = 'idle';
     for (const [, region] of this.regions) {
       const p = STATE_PRIORITY[region.state] || 0;
-      if (p > maxPriority) {
-        maxPriority = p;
-        maxState = region.state;
-      }
+      if (p > maxPriority) { maxPriority = p; maxState = region.state; }
     }
     if (maxState !== this.currentState) {
       this.currentState = maxState;
-      const base = VIS_STATES[maxState];
-      this.target = { ...base, linkAlpha: base.intensity };
+      this.target = { ...VIS_STATES[maxState] };
     }
     this.updateStateHUD();
   }
 
-  getHubPositions(count) {
-    const spread = 320;
-    const positions = [];
-    if (count === 1) {
-      positions.push(new THREE.Vector3(0, 0, 0));
-    } else if (count === 2) {
-      positions.push(new THREE.Vector3(-spread, 0, 0));
-      positions.push(new THREE.Vector3(spread, 0, 0));
-    } else if (count === 3) {
-      positions.push(new THREE.Vector3(0, spread * 0.6, -spread * 0.3));
-      positions.push(new THREE.Vector3(-spread * 0.9, -spread * 0.4, spread * 0.2));
-      positions.push(new THREE.Vector3(spread * 0.9, -spread * 0.4, spread * 0.2));
-    } else if (count === 4) {
-      positions.push(new THREE.Vector3(0, spread * 0.8, 0));
-      positions.push(new THREE.Vector3(-spread * 0.8, -spread * 0.4, -spread * 0.5));
-      positions.push(new THREE.Vector3(spread * 0.8, -spread * 0.4, -spread * 0.5));
-      positions.push(new THREE.Vector3(0, -spread * 0.4, spread * 0.8));
-    } else {
-      for (let i = 0; i < count; i++) {
-        const phi = Math.acos(1 - 2 * (i + 0.5) / count);
-        const theta = Math.PI * (1 + Math.sqrt(5)) * i;
-        positions.push(new THREE.Vector3(
-          Math.sin(phi) * Math.cos(theta) * spread,
-          Math.sin(phi) * Math.sin(theta) * spread,
-          Math.cos(phi) * spread * 0.7
-        ));
-      }
-    }
-    return positions;
-  }
-
-  repositionHubs() {
-    const positions = this.getHubPositions(this.hubs.length);
-    this.hubs.forEach((h, i) => {
-      if (positions[i]) h.targetPos.copy(positions[i]);
-    });
-  }
-
-  updateConduits(time) {
-    if (this.conduitLines) {
-      this.scene.remove(this.conduitLines);
-      this.conduitLines.geometry.dispose();
-      this.conduitLines = null;
-    }
-    this.conduitParticles.forEach(p => { this.scene.remove(p); p.material.dispose(); });
-    this.conduitParticles = [];
-
-    if (this.hubs.length < 2) return;
-
-    const points = [];
-    const p = this.params;
-    for (let i = 0; i < this.hubs.length; i++) {
-      for (let j = i + 1; j < this.hubs.length; j++) {
-        const a = this.hubs[i].group.position;
-        const b = this.hubs[j].group.position;
-        const segs = 20;
-        for (let s = 0; s < segs; s++) {
-          const t1 = s / segs, t2 = (s + 1) / segs;
-          const wave1 = Math.sin(time * 0.002 + t1 * 6) * (5 + p.intensity * 15);
-          const wave2 = Math.sin(time * 0.002 + t2 * 6) * (5 + p.intensity * 15);
-          const up1 = Math.cos(time * 0.0015 + t1 * 4) * wave1;
-          const up2 = Math.cos(time * 0.0015 + t2 * 4) * wave2;
-          points.push(
-            new THREE.Vector3(a.x + (b.x - a.x) * t1 + wave1 * 0.3, a.y + (b.y - a.y) * t1 + up1, a.z + (b.z - a.z) * t1 + wave1 * 0.5),
-            new THREE.Vector3(a.x + (b.x - a.x) * t2 + wave2 * 0.3, a.y + (b.y - a.y) * t2 + up2, a.z + (b.z - a.z) * t2 + wave2 * 0.5)
-          );
-        }
-
-        // Data packets
-        const pktCount = Math.floor(p.intensity * 6);
-        for (let pk = 0; pk < pktCount; pk++) {
-          const t = ((time * 0.0003 * (1 + p.speed) + pk / pktCount) % 1);
-          const wave = Math.sin(time * 0.002 + t * 6) * (5 + p.intensity * 15);
-          const up = Math.cos(time * 0.0015 + t * 4) * wave;
-          const cA = this.hubs[i].palette.color, cB = this.hubs[j].palette.color;
-          const blended = new THREE.Color().lerpColors(cA, cB, t);
-          const mat = new THREE.SpriteMaterial({
-            color: blended, transparent: true,
-            opacity: 0.3 + p.intensity * 0.4,
-            blending: THREE.AdditiveBlending
-          });
-          const sprite = new THREE.Sprite(mat);
-          sprite.position.set(
-            a.x + (b.x - a.x) * t + wave * 0.3,
-            a.y + (b.y - a.y) * t + up,
-            a.z + (b.z - a.z) * t + wave * 0.5
-          );
-          const sz = 1 + p.intensity * 2;
-          sprite.scale.set(sz, sz, 1);
-          this.scene.add(sprite);
-          this.conduitParticles.push(sprite);
-        }
-      }
-    }
-
-    if (points.length > 0) {
-      this.conduitMat.opacity = 0.02 + p.intensity * 0.05;
-      this.conduitLines = new THREE.LineSegments(
-        new THREE.BufferGeometry().setFromPoints(points),
-        this.conduitMat
-      );
-      this.scene.add(this.conduitLines);
-    }
-  }
-
   lerpParams() {
+    const boost = this._eventEnergy * 0.3;
     for (const k in this.params) {
-      this.params[k] = visLerp(this.params[k], this.target[k], 0.03);
+      let t = this.target[k];
+      if (k === 'intensity') t = Math.min(1, t + boost);
+      if (k === 'speed') t = Math.min(2, t + boost * 0.5);
+      this.params[k] = visLerp(this.params[k], t, 0.03);
     }
+    this._eventEnergy *= 0.97;
   }
 
   updateTags() {
     const el = document.getElementById('vis-tags');
     if (!el) return;
     el.innerHTML = '';
-    this.hubs.forEach(h => {
+    this.orbs.forEach((o, i) => {
       const tag = document.createElement('span');
       tag.className = 'vis-tag';
-      tag.style.borderColor = h.palette.hex + '55';
-      tag.style.color = h.palette.hex;
-      tag.style.background = h.palette.hex + '0a';
-      tag.innerHTML = `<span class="vis-tag-dot" style="background:${h.palette.hex}"></span>${h.palette.name}`;
+      tag.style.borderColor = o.hex + '55';
+      tag.style.color = o.hex;
+      tag.style.background = o.hex + '0a';
+      tag.innerHTML = `<span class="vis-tag-dot" style="background:${o.hex}"></span>Hub ${i + 1}`;
       el.appendChild(tag);
     });
   }
@@ -703,7 +682,7 @@ class NeuralVisualizer {
     const dot = document.getElementById('vis-dot');
     if (!label) return;
     label.textContent = this.currentState.toUpperCase();
-    const colors = { idle: '#4a9edc', thinking: '#64c8ff', processing: '#8c78ff', eureka: '#ffc850' };
+    const colors = { idle: '#00b4ff', thinking: '#00d4ff', processing: '#00ffff', eureka: '#ffffff' };
     if (dot) {
       dot.style.color = colors[this.currentState];
       dot.style.background = colors[this.currentState];
@@ -713,21 +692,26 @@ class NeuralVisualizer {
   updateHUD() {
     const nEl = document.getElementById('vis-neurons');
     const sEl = document.getElementById('vis-synapses');
-    if (nEl) nEl.textContent = this._totalN || 0;
-    if (sEl) sEl.textContent = this._totalS || 0;
+    if (nEl) nEl.textContent = this._totalN;
+    if (sEl) sEl.textContent = this.conduits.length;
 
-    // Load meter
     const fill = document.getElementById('vis-meter-fill');
     if (fill) {
-      const load = Math.min(1, this.params.intensity * (0.6 + this.hubs.length * 0.25));
+      const load = Math.min(1, this.params.intensity * (0.6 + this.orbs.length * 0.25));
       const pct = Math.round(load * 100);
       fill.style.height = pct + '%';
       let r, g, b;
-      if (load < 0.3) { r = 60; g = 140 + load * 350; b = 220; }
-      else if (load < 0.6) { const t = (load-0.3)/0.3; r = 60+t*180; g = 250; b = 220-t*140; }
-      else { const t = (load-0.6)/0.4; r = 240+t*15; g = 250-t*150; b = 80-t*40; }
+      if (load < 0.4) {
+        r = 0; g = Math.floor(140 + load * 280); b = 255;
+      } else if (load < 0.7) {
+        const t = (load - 0.4) / 0.3;
+        r = 0; g = Math.floor(252 + t * 3); b = Math.floor(255 - t * 55);
+      } else {
+        const t = (load - 0.7) / 0.3;
+        r = Math.floor(t * 200); g = 255; b = Math.floor(200 + t * 55);
+      }
       fill.style.background = `linear-gradient(to top, rgba(${r},${g},${b},0.25), rgba(${r},${g},${b},0.7))`;
-      fill.style.boxShadow = `0 0 ${6+load*16}px rgba(${r},${g},${b},${0.15+load*0.4})`;
+      fill.style.boxShadow = `0 0 ${6 + load * 16}px rgba(${r},${g},${b},${0.15 + load * 0.4})`;
     }
   }
 
@@ -736,39 +720,35 @@ class NeuralVisualizer {
     this.frame++;
     this.lerpParams();
 
-    // 4D W-axis rotation
-    wPhase += this.params.wDrift;
-
-    // Camera orbit
-    if (!this.dragging) this.camTheta += 0.0006 * (1 + this.params.speed * 0.3);
+    // Camera — slow orbit
+    if (!this.dragging) this.camTheta += 0.0003 * (1 + this.params.speed * 0.3);
     this.camera.position.set(
       Math.sin(this.camTheta) * Math.sin(this.camPhi) * this.camDist,
-      Math.cos(this.camPhi) * this.camDist,
-      Math.cos(this.camTheta) * Math.sin(this.camPhi) * this.camDist
+      Math.cos(this.camPhi) * this.camDist * 0.5,
+      Math.cos(this.camTheta) * Math.sin(this.camPhi) * this.camDist,
     );
     this.camera.lookAt(0, 0, 0);
 
-    // Dust drift
-    this.dustField.rotation.y += 0.00005;
-    this.dustField.rotation.x += 0.00002;
-    this.dustMat.opacity = 0.15 + this.params.intensity * 0.2;
-
-    // Update hubs
-    let totalN = 0, totalS = 0;
-    this.hubs.forEach(h => {
-      const stats = h.update(time, this.params);
-      totalN += stats.neurons;
-      totalS += stats.synapses;
-    });
+    // Update orbs
+    let totalN = 0;
+    this.orbs.forEach(o => { totalN += o.update(time, this.params); });
     this._totalN = totalN;
-    this._totalS = totalS;
 
-    this.updateConduits(time);
+    // Update conduits
+    this.conduits.forEach(c => c.update(time, this.params));
+
+    // Ambient conduit fires
+    if (this.conduits.length > 0 && Math.random() < this.params.fireRate * 0.8) {
+      const c = this.conduits[Math.floor(Math.random() * this.conduits.length)];
+      c.fire(this.params.intensity * 0.4);
+    }
+
+    // Dust + sparks
+    this.dust.update(time, this.params);
+    this.sparks.update();
+
     this.renderer.render(this.scene, this.camera);
 
-    // HUD update every 8 frames
-    if (this.frame % 8 === 0) {
-      this.updateHUD();
-    }
+    if (this.frame % 8 === 0) this.updateHUD();
   }
 }

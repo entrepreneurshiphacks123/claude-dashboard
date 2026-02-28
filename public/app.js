@@ -23,6 +23,8 @@ class ClaudeDashboard {
     this.bindKeyboard();
     this.setupVoiceInput();
     this.setupSettingsModal();
+    this.setupVisResize();
+    this.restoreVisHeight();
 
     // "+" button in toolbar
     document.getElementById('new-session-btn').addEventListener('click', () => {
@@ -139,6 +141,9 @@ class ClaudeDashboard {
     const renderer = new BlockRenderer(blockContainer, {
       onStatusChange: (status) => this.setTileStatus(tile, status),
       onFilesTouchedChange: (files) => this.updateFilesStrip(tile, files),
+      onToolUse: (toolName) => { if (this.visualizer) this.visualizer.onToolUse(tileId, toolName); },
+      onTextDelta: (length) => { if (this.visualizer) this.visualizer.onTextDelta(tileId, length); },
+      onToolResult: (success) => { if (this.visualizer) this.visualizer.onToolResult(tileId, success); },
     });
 
     // Tile data
@@ -604,6 +609,15 @@ class ClaudeDashboard {
             e.stopPropagation();
             this.cycleActive(-1);
             return;
+          case 'v':
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.visualizer) {
+              const modes = ['eeg', 'wave', 'pulse'];
+              const cur = modes.indexOf(this.visualizer.waveMode);
+              this.visualizer.setWaveMode(modes[(cur + 1) % modes.length]);
+            }
+            return;
         }
         if (e.key >= '1' && e.key <= '9') {
           e.preventDefault();
@@ -648,6 +662,52 @@ class ClaudeDashboard {
       return data ? JSON.parse(data) : null;
     } catch {
       return null;
+    }
+  }
+
+  /* ── Visualizer resize handle ────────────── */
+
+  setupVisResize() {
+    const handle = document.getElementById('vis-resize-handle');
+    const visWindow = document.getElementById('vis-window');
+    if (!handle || !visWindow) return;
+
+    let startY = 0;
+    let startH = 0;
+
+    const onMouseMove = (e) => {
+      const newH = Math.max(120, Math.min(400, startH + (e.clientY - startY)));
+      visWindow.style.height = newH + 'px';
+      if (this.visualizer) this.visualizer._onResize();
+    };
+
+    const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      localStorage.setItem('vis-window-height', visWindow.style.height);
+    };
+
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      startY = e.clientY;
+      startH = visWindow.offsetHeight;
+      document.body.style.cursor = 'ns-resize';
+      document.body.style.userSelect = 'none';
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  }
+
+  restoreVisHeight() {
+    const saved = localStorage.getItem('vis-window-height');
+    if (saved) {
+      const visWindow = document.getElementById('vis-window');
+      if (visWindow) {
+        visWindow.style.height = saved;
+        if (this.visualizer) this.visualizer._onResize();
+      }
     }
   }
 

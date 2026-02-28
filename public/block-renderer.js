@@ -11,6 +11,9 @@ class BlockRenderer {
     this.filesTouched = new Map();
     this.onStatusChange = options.onStatusChange || (() => {});
     this.onFilesTouchedChange = options.onFilesTouchedChange || (() => {});
+    this.onToolUse = options.onToolUse || (() => {});
+    this.onTextDelta = options.onTextDelta || (() => {});
+    this.onToolResult = options.onToolResult || (() => {});
     this.autoScroll = true;
     this.pendingToolUses = new Map(); // tool_use_id → {name, id, input, blockEl}
     this.streamBuffer = '';
@@ -73,6 +76,7 @@ class BlockRenderer {
             name: block.name,
             inputJson: '',
           };
+          this.onToolUse(block.name);
         }
         break;
       }
@@ -82,6 +86,7 @@ class BlockRenderer {
         if (delta.type === 'text_delta' && this.currentAssistantBlock) {
           this.streamBuffer += delta.text;
           this.updateAssistantBlock(this.currentAssistantBlock, this.streamBuffer);
+          this.onTextDelta(delta.text.length);
         } else if (delta.type === 'input_json_delta' && this.currentToolUse) {
           this.currentToolUse.inputJson += delta.partial_json;
         }
@@ -420,6 +425,8 @@ class BlockRenderer {
 
     const content = typeof result === 'string' ? result :
                     (result?.content || JSON.stringify(result));
+
+    this.onToolResult(!event.is_error);
 
     switch (pending.name) {
       case 'Read':
