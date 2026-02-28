@@ -130,6 +130,7 @@ class ClaudeDashboard {
       </div>
       <div class="tile-input">
         <textarea placeholder="Type a message..." rows="1"></textarea>
+        <button class="stop-btn" title="Stop (Esc)" style="display:none">&#9632;</button>
         <button class="send-btn" title="Send (Enter)">&uarr;</button>
       </div>
     `;
@@ -190,6 +191,13 @@ class ClaudeDashboard {
     };
 
     textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && tile.status === 'running') {
+        e.preventDefault();
+        if (tile.sessionId && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({ type: 'interrupt', id: tile.sessionId }));
+        }
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
@@ -203,6 +211,13 @@ class ClaudeDashboard {
     });
 
     sendBtn.addEventListener('click', sendMessage);
+
+    const stopBtn = el.querySelector('.stop-btn');
+    stopBtn.addEventListener('click', () => {
+      if (tile.sessionId && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'interrupt', id: tile.sessionId }));
+      }
+    });
 
     textarea.addEventListener('input', () => {
       textarea.style.height = 'auto';
@@ -466,6 +481,17 @@ class ClaudeDashboard {
       exited: 'exited',
     };
     badge.textContent = labels[status] || status;
+
+    // Toggle stop button visibility
+    const stopBtn = tile.el.querySelector('.stop-btn');
+    const sendBtn = tile.el.querySelector('.send-btn');
+    if (stopBtn && sendBtn) {
+      if (status === 'running') {
+        stopBtn.style.display = '';
+      } else {
+        stopBtn.style.display = 'none';
+      }
+    }
 
     // Update footer indicator
     this.updateIndicator(tile);

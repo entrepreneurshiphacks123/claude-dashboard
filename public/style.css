@@ -813,8 +813,8 @@ body {
 /* ── Block base ────────────────────────── */
 
 .block {
-  margin-bottom: 8px;
-  padding: 8px 12px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid var(--block-border);
   background: var(--block-bg);
@@ -882,7 +882,7 @@ body {
 }
 
 .block-assistant .assistant-text p {
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .block-assistant .assistant-text p:last-child {
@@ -891,7 +891,7 @@ body {
 
 .block-assistant .assistant-text code {
   background: var(--code-bg);
-  padding: 2px 6px;
+  padding: 1px 4px;
   border-radius: 3px;
   font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 13px;
@@ -899,10 +899,10 @@ body {
 
 .block-assistant .assistant-text pre {
   background: var(--code-bg);
-  padding: 8px;
+  padding: 6px;
   border-radius: 4px;
   overflow-x: auto;
-  margin: 8px 0;
+  margin: 4px 0;
 }
 
 .block-assistant .assistant-text pre code {
@@ -912,19 +912,19 @@ body {
 
 .block-assistant .assistant-text ul,
 .block-assistant .assistant-text ol {
-  padding-left: 24px;
-  margin-bottom: 4px;
+  padding-left: 20px;
+  margin-bottom: 3px;
 }
 
 .block-assistant .assistant-text li {
-  margin-bottom: 1px;
+  margin-bottom: 0;
 }
 
 .block-assistant .assistant-text h1,
 .block-assistant .assistant-text h2,
 .block-assistant .assistant-text h3,
 .block-assistant .assistant-text h4 {
-  margin: 4px 0 2px;
+  margin: 3px 0 1px;
   line-height: 1.25;
 }
 
@@ -939,8 +939,8 @@ body {
 
 .block-assistant .assistant-text blockquote {
   border-left: 3px solid var(--tile-border);
-  padding: 6px 12px;
-  margin: 8px 0;
+  padding: 4px 10px;
+  margin: 4px 0;
   color: var(--text);
   background: rgba(255, 255, 255, 0.02);
   border-radius: 0 4px 4px 0;
@@ -986,7 +986,7 @@ body {
 }
 
 .block-code .block-header {
-  padding: 8px 12px;
+  padding: 5px 10px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--block-border);
 }
@@ -1043,7 +1043,7 @@ body {
 }
 
 .block-file-read .block-header {
-  padding: 8px 12px;
+  padding: 5px 10px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--block-border);
 }
@@ -1166,11 +1166,18 @@ body {
 /* ── Compact blocks (accordion) ────────── */
 
 .block.compact {
-  margin-bottom: 4px;
+  margin-bottom: 3px;
   padding: 0;
   background: transparent;
   border-color: transparent;
+  border-left: 2px solid var(--text-dim);
+  border-radius: 0;
 }
+
+.block.compact.block-file-read { border-left-color: var(--blue); }
+.block.compact.block-grep { border-left-color: var(--yellow); }
+.block.compact.block-code { border-left-color: var(--green); }
+.block.compact.block-file-edit { border-left-color: var(--blue); }
 
 .block.compact .block-header {
   margin-bottom: 0;
@@ -1355,6 +1362,27 @@ body {
 .send-btn:hover {
   background: rgba(88, 166, 255, 0.25);
   border-color: var(--blue);
+}
+
+.stop-btn {
+  background: rgba(248, 81, 73, 0.15);
+  border: 1px solid rgba(248, 81, 73, 0.3);
+  color: var(--red);
+  font-size: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.stop-btn:hover {
+  background: rgba(248, 81, 73, 0.3);
+  border-color: var(--red);
 }
 
 /* ── Files touched strip ───────────────── */

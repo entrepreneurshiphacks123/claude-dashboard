@@ -59,7 +59,7 @@ wss.on('connection', (ws) => {
             '--output-format', 'stream-json',
             '--include-partial-messages',
             '--verbose',
-            '--allowedTools', 'Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,AskUserQuestion',
+            '--allowedTools', 'Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task',
           ], {
             cwd,
             env: {
@@ -156,6 +156,15 @@ wss.on('connection', (ws) => {
             parent_tool_use_id: null,
           });
           session.child.stdin.write(userMsg + '\n');
+        }
+        break;
+      }
+
+      case 'interrupt': {
+        const session = sessions.get(msg.id);
+        if (session) {
+          session.child.kill('SIGINT');
+          console.log(`Session ${msg.id} interrupted`);
         }
         break;
       }
