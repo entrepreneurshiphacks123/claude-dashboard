@@ -1,44 +1,37 @@
 /* ──────────────────────────────────────────
-   Neural Cortex Visualizer v4
-   Soft glowing orbs — one per conversation
-   Energy trails between hubs, particle clouds
+   Knowledge Graph Visualizer
+   Force-directed graph showing files, tools, and connections
    ────────────────────────────────────────── */
 
 // ═══════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════
 
-const VIS_STATES = {
-  idle:       { intensity: 0.25, speed: 0.3,  glow: 0.4,  fireRate: 0.005, coreScale: 1.0 },
-  thinking:   { intensity: 0.45, speed: 0.5,  glow: 0.55, fireRate: 0.010, coreScale: 1.15 },
-  processing: { intensity: 0.75, speed: 0.9,  glow: 0.8,  fireRate: 0.025, coreScale: 1.35 },
-  eureka:     { intensity: 1.00, speed: 1.5,  glow: 1.0,  fireRate: 0.045, coreScale: 1.6 },
+const NODE_COLORS = {
+  session: '#00ccff',
+  read: '#58a6ff',
+  edit: '#3fb950',
+  write: '#3fb950',
+  search: '#d29922',
+  command: '#bc8cff',
+  generic: '#8b949e',
 };
 
-const STATE_PRIORITY = { idle: 0, thinking: 1, processing: 2, eureka: 3 };
-
-const STATUS_TO_VIS = {
-  connecting: 'thinking',
-  running: 'processing',
-  'needs-input': 'idle',
-  idle: 'idle',
-  exited: 'idle',
+const NODE_SIZES = {
+  session: 50,
+  read: 20,
+  edit: 25,
+  write: 25,
+  search: 18,
+  command: 18,
+  generic: 15,
 };
-
-const HUB_COLORS = [
-  '#00ccff', '#00aaff', '#00eeff', '#3399ff', '#00ddbb', '#55bbff',
-];
-
-function visLerp(a, b, t) { return a + (b - a) * t; }
-
-// ── Shared radial gradient textures ──
-// Creates a soft circle that fades from center to edge
 
 function makeGlowTexture(size = 256) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  const g = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
   g.addColorStop(0, 'rgba(255,255,255,1)');
   g.addColorStop(0.15, 'rgba(255,255,255,0.8)');
   g.addColorStop(0.4, 'rgba(255,255,255,0.3)');
@@ -51,244 +44,145 @@ function makeGlowTexture(size = 256) {
   return tex;
 }
 
-function makePointTexture(size = 64) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.3, 'rgba(255,255,255,0.6)');
-  g.addColorStop(0.6, 'rgba(255,255,255,0.15)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-// Create textures once, reuse everywhere
 const GLOW_TEX = makeGlowTexture(256);
-const POINT_TEX = makePointTexture(64);
 
 // ═══════════════════════════════════════
-//  GLOW ORB — Soft pulsing sphere of light per conversation
+//  GRAPH NODE
 // ═══════════════════════════════════════
 
-class GlowOrb {
-  constructor(scene, position, colorHex, index) {
+class GraphNode {
+  constructor(scene, id, type, label) {
     this.scene = scene;
-    this.color = new THREE.Color(colorHex);
-    this.hex = colorHex;
-    this.index = index;
-    this.targetPos = position.clone();
-    this.group = new THREE.Group();
-    this.group.position.copy(position);
-    scene.add(this.group);
+    this.id = id;
+    this.type = type;
+    this.label = label;
+    this.colorHex = NODE_COLORS[type] || NODE_COLORS.generic;
+    this.color = new THREE.Color(this.colorHex);
+    this.baseSize = NODE_SIZES[type] || NODE_SIZES.generic;
+    this.interactions = 1;
+    this.lastActive = Date.now();
+    this.energy = 1.0;
 
-    // ── Core glow — big, soft, bright ──
-    this.coreMat = new THREE.SpriteMaterial({
-      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.5,
+    // Physics
+    this.pos = new THREE.Vector3(
+      (Math.random() - 0.5) * 200,
+      (Math.random() - 0.5) * 120,
+      (Math.random() - 0.5) * 100
+    );
+    this.vel = new THREE.Vector3();
+    this.pinned = type === 'session';
+
+    // Visual — glow sprite
+    this.mat = new THREE.SpriteMaterial({
+      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.7,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    this.core = new THREE.Sprite(this.coreMat);
-    this.core.scale.set(80, 80, 1);
-    this.group.add(this.core);
+    this.sprite = new THREE.Sprite(this.mat);
+    this.sprite.scale.set(this.baseSize, this.baseSize, 1);
+    this.sprite.position.copy(this.pos);
+    scene.add(this.sprite);
 
-    // ── Mid aura — softer ring ──
-    const midColor = new THREE.Color(colorHex).lerp(new THREE.Color(0xffffff), 0.25);
-    this.midMat = new THREE.SpriteMaterial({
-      map: GLOW_TEX, color: midColor, transparent: true, opacity: 0.25,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    this.mid = new THREE.Sprite(this.midMat);
-    this.mid.scale.set(160, 160, 1);
-    this.group.add(this.mid);
-
-    // ── Outer aura — very large, visible glow ──
-    this.auraMat = new THREE.SpriteMaterial({
-      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.1,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    this.aura = new THREE.Sprite(this.auraMat);
-    this.aura.scale.set(280, 280, 1);
-    this.group.add(this.aura);
-
-    // ── Particle cloud — drifting points around the orb ──
-    this.cloudCount = 120;
-    const cloudPos = new Float32Array(this.cloudCount * 3);
-    this.cloudVelocities = new Float32Array(this.cloudCount * 3);
-    this.cloudPhases = new Float32Array(this.cloudCount);
-    for (let i = 0; i < this.cloudCount; i++) {
-      // Distribute in a sphere around center
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const r = 20 + Math.random() * 55;
-      cloudPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
-      cloudPos[i * 3 + 1] = Math.sin(phi) * Math.sin(theta) * r;
-      cloudPos[i * 3 + 2] = Math.cos(phi) * r;
-      this.cloudVelocities[i * 3] = (Math.random() - 0.5) * 0.08;
-      this.cloudVelocities[i * 3 + 1] = (Math.random() - 0.5) * 0.08;
-      this.cloudVelocities[i * 3 + 2] = (Math.random() - 0.5) * 0.08;
-      this.cloudPhases[i] = Math.random() * Math.PI * 2;
-    }
-    const cloudGeo = new THREE.BufferGeometry();
-    cloudGeo.setAttribute('position', new THREE.BufferAttribute(cloudPos, 3));
-    this.cloudMat = new THREE.PointsMaterial({
-      map: POINT_TEX, color: this.color, size: 2, transparent: true, opacity: 0.5,
-      blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false,
-    });
-    this.cloud = new THREE.Points(cloudGeo, this.cloudMat);
-    this.group.add(this.cloud);
-
-    // ── Breathing phase offset ──
-    this.breatheOffset = index * 1.3;
+    // Label — canvas texture
+    this.labelSprite = this.createLabel(label);
+    scene.add(this.labelSprite);
   }
 
-  update(time, params) {
-    // Drift toward target position
-    this.group.position.lerp(this.targetPos, 0.02);
+  createLabel(text) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const displayText = text.length > 22 ? text.slice(0, 20) + '…' : text;
+    ctx.font = '24px -apple-system, sans-serif';
+    const metrics = ctx.measureText(displayText);
+    canvas.width = Math.ceil(metrics.width) + 16;
+    canvas.height = 36;
+    ctx.font = '24px -apple-system, sans-serif';
+    ctx.fillStyle = this.colorHex;
+    ctx.globalAlpha = 0.8;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(displayText, 8, 18);
 
-    // ── Layered pulse: slow breath + quick heartbeat ──
-    const breath = Math.sin(time * 0.0015 * params.speed + this.breatheOffset) * 0.3 + 0.7;
-    const heartbeat = Math.pow(Math.sin(time * 0.004 * params.speed + this.breatheOffset), 2) * 0.15;
-    const pulse = breath + heartbeat;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    const mat = new THREE.SpriteMaterial({
+      map: tex, transparent: true, opacity: 0.6, depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(canvas.width * 0.2, canvas.height * 0.2, 1);
+    return sprite;
+  }
 
-    // ── Core — big and bright ──
-    const coreSize = (70 + params.intensity * 40) * params.coreScale * pulse;
-    this.core.scale.set(coreSize, coreSize, 1);
-    this.coreMat.opacity = 0.5 + params.glow * 0.35 + heartbeat * 0.2;
+  pulse() {
+    this.energy = 1.0;
+    this.lastActive = Date.now();
+    this.interactions++;
+  }
 
-    // ── Mid aura ──
-    const midSize = coreSize * 2.2;
-    this.mid.scale.set(midSize, midSize, 1);
-    this.midMat.opacity = 0.15 + params.glow * 0.2 + heartbeat * 0.1;
+  update(time) {
+    // Decay energy
+    const age = (Date.now() - this.lastActive) / 1000;
+    this.energy = Math.max(0.15, 1.0 - age * 0.08);
 
-    // ── Outer aura — slow swell ──
-    const outerPulse = Math.sin(time * 0.0008 + this.breatheOffset * 2) * 0.15 + 0.85;
-    const auraSize = (220 + params.intensity * 120) * outerPulse;
-    this.aura.scale.set(auraSize, auraSize, 1);
-    this.auraMat.opacity = 0.07 + params.intensity * 0.1 + heartbeat * 0.04;
+    // Size based on interactions and energy
+    const sizeBoost = Math.min(this.interactions * 2, 20);
+    const pulse = 1 + Math.sin(time * 0.003) * 0.05 * this.energy;
+    const size = (this.baseSize + sizeBoost) * pulse;
+    this.sprite.scale.set(size, size, 1);
+    this.mat.opacity = 0.3 + this.energy * 0.5;
 
-    // ── Particle cloud — organic drift ──
-    const cloudArr = this.cloud.geometry.attributes.position.array;
-    for (let i = 0; i < this.cloudCount; i++) {
-      const phase = this.cloudPhases[i];
-      const turb = 0.02 + params.intensity * 0.06;
-
-      // Add slight turbulence
-      this.cloudVelocities[i * 3] += (Math.random() - 0.5) * turb;
-      this.cloudVelocities[i * 3 + 1] += (Math.random() - 0.5) * turb;
-      this.cloudVelocities[i * 3 + 2] += (Math.random() - 0.5) * turb;
-
-      // Move particles
-      cloudArr[i * 3] += this.cloudVelocities[i * 3] * params.speed;
-      cloudArr[i * 3 + 1] += this.cloudVelocities[i * 3 + 1] * params.speed;
-      cloudArr[i * 3 + 2] += this.cloudVelocities[i * 3 + 2] * params.speed;
-
-      // Pull back toward orb center (keep them orbiting)
-      const dist = Math.sqrt(cloudArr[i*3]**2 + cloudArr[i*3+1]**2 + cloudArr[i*3+2]**2);
-      const targetR = 30 + Math.sin(time * 0.001 + phase) * 20;
-      const pull = (dist - targetR) * 0.002;
-      if (dist > 0) {
-        this.cloudVelocities[i * 3] -= (cloudArr[i * 3] / dist) * pull;
-        this.cloudVelocities[i * 3 + 1] -= (cloudArr[i * 3 + 1] / dist) * pull;
-        this.cloudVelocities[i * 3 + 2] -= (cloudArr[i * 3 + 2] / dist) * pull;
-      }
-
-      // Damping
-      this.cloudVelocities[i * 3] *= 0.97;
-      this.cloudVelocities[i * 3 + 1] *= 0.97;
-      this.cloudVelocities[i * 3 + 2] *= 0.97;
-    }
-    this.cloud.geometry.attributes.position.needsUpdate = true;
-    this.cloudMat.opacity = 0.4 + params.glow * 0.5;
-    this.cloudMat.size = 3 + params.intensity * 3.5;
-
-    return this.cloudCount;
+    // Position
+    this.sprite.position.copy(this.pos);
+    this.labelSprite.position.set(this.pos.x, this.pos.y - size * 0.4 - 5, this.pos.z);
+    this.labelSprite.material.opacity = Math.min(0.7, this.energy * 0.8);
   }
 
   destroy() {
-    this.coreMat.dispose();
-    this.midMat.dispose();
-    this.auraMat.dispose();
-    this.cloud.geometry.dispose();
-    this.cloudMat.dispose();
-    this.scene.remove(this.group);
+    this.mat.dispose();
+    this.labelSprite.material.map.dispose();
+    this.labelSprite.material.dispose();
+    this.scene.remove(this.sprite);
+    this.scene.remove(this.labelSprite);
   }
 }
 
 // ═══════════════════════════════════════
-//  ENERGY CONDUIT — Flowing particles between two orbs
+//  GRAPH EDGE
 // ═══════════════════════════════════════
 
-class EnergyConduit {
-  constructor(scene, orbA, orbB) {
+class GraphEdge {
+  constructor(scene, source, target) {
     this.scene = scene;
-    this.orbA = orbA;
-    this.orbB = orbB;
-    this.particles = [];
-    this.maxParticles = 20;
+    this.source = source;
+    this.target = target;
+    this.strength = 1;
 
-    // Blended color
-    this.color = new THREE.Color().lerpColors(orbA.color, orbB.color, 0.5);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0,0,0, 0,0,0], 3));
+    const color = new THREE.Color().lerpColors(source.color, target.color, 0.5);
+    this.mat = new THREE.LineBasicMaterial({
+      color, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending,
+    });
+    this.line = new THREE.Line(geo, this.mat);
+    scene.add(this.line);
   }
 
-  fire(intensity) {
-    const count = Math.floor(2 + intensity * 6);
-    for (let i = 0; i < count && this.particles.length < this.maxParticles; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.7,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(3, 3, 1);
-      const aPos = this.orbA.group.position;
-      sprite.position.copy(aPos);
-      sprite.userData = {
-        t: 0,
-        speed: 0.008 + Math.random() * 0.015,
-        wobbleX: (Math.random() - 0.5) * 25,
-        wobbleY: (Math.random() - 0.5) * 25,
-        reverse: Math.random() < 0.3, // some flow backward
-      };
-      this.scene.add(sprite);
-      this.particles.push(sprite);
-    }
-  }
+  update() {
+    const positions = this.line.geometry.attributes.position.array;
+    positions[0] = this.source.pos.x;
+    positions[1] = this.source.pos.y;
+    positions[2] = this.source.pos.z;
+    positions[3] = this.target.pos.x;
+    positions[4] = this.target.pos.y;
+    positions[5] = this.target.pos.z;
+    this.line.geometry.attributes.position.needsUpdate = true;
 
-  update(time, params) {
-    const aPos = this.orbA.group.position;
-    const bPos = this.orbB.group.position;
-
-    const dead = [];
-    this.particles.forEach(p => {
-      p.userData.t += p.userData.speed * (1 + params.speed);
-      let t = p.userData.t;
-      if (t >= 1) { dead.push(p); return; }
-
-      if (p.userData.reverse) t = 1 - t;
-      const wobble = Math.sin(t * Math.PI * 2.5 + time * 0.004) * (1 - Math.abs(t - 0.5) * 2);
-      p.position.set(
-        aPos.x + (bPos.x - aPos.x) * t + wobble * p.userData.wobbleX * 0.3,
-        aPos.y + (bPos.y - aPos.y) * t + wobble * p.userData.wobbleY,
-        aPos.z + (bPos.z - aPos.z) * t + wobble * p.userData.wobbleX * 0.5,
-      );
-
-      const alpha = Math.sin(p.userData.t * Math.PI); // use raw t for fade
-      p.material.opacity = alpha * (0.3 + params.glow * 0.4);
-      const sz = (2 + params.intensity * 2.5) * (0.5 + alpha * 0.5);
-      p.scale.set(sz, sz, 1);
-    });
-    dead.forEach(p => {
-      this.scene.remove(p);
-      p.material.dispose();
-      this.particles.splice(this.particles.indexOf(p), 1);
-    });
+    const energy = Math.max(this.source.energy, this.target.energy);
+    this.mat.opacity = 0.08 + energy * 0.3;
   }
 
   destroy() {
-    this.particles.forEach(p => { this.scene.remove(p); p.material.dispose(); });
+    this.line.geometry.dispose();
+    this.mat.dispose();
+    this.scene.remove(this.line);
   }
 }
 
@@ -299,27 +193,24 @@ class EnergyConduit {
 class DustField {
   constructor(scene) {
     this.scene = scene;
-    const count = 1000;
+    const count = 600;
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 1000;
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 600;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 1000;
+      pos[i*3] = (Math.random() - 0.5) * 800;
+      pos[i*3+1] = (Math.random() - 0.5) * 500;
+      pos[i*3+2] = (Math.random() - 0.5) * 800;
     }
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.mat = new THREE.PointsMaterial({
-      map: POINT_TEX, color: 0x3366aa, size: 1.2, transparent: true, opacity: 0.2,
+      color: 0x3366aa, size: 1, transparent: true, opacity: 0.15,
       blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false,
     });
     this.points = new THREE.Points(geo, this.mat);
     scene.add(this.points);
   }
 
-  update(time, params) {
-    this.points.rotation.y += 0.00003;
-    this.mat.opacity = 0.12 + params.intensity * 0.18;
-  }
+  update() { this.points.rotation.y += 0.00003; }
 
   dispose() {
     this.points.geometry.dispose();
@@ -329,98 +220,24 @@ class DustField {
 }
 
 // ═══════════════════════════════════════
-//  SPARK BURST
-// ═══════════════════════════════════════
-
-class SparkPool {
-  constructor(scene) {
-    this.scene = scene;
-    this.sparks = [];
-    this.pool = [];
-  }
-
-  burst(position, count, color) {
-    for (let i = 0; i < count; i++) {
-      let spark;
-      if (this.pool.length > 0) {
-        spark = this.pool.pop();
-        spark.sprite.material.color.copy(color || new THREE.Color(0x00ddff));
-      } else {
-        const mat = new THREE.SpriteMaterial({
-          map: GLOW_TEX, color: color || 0x00ddff, transparent: true, opacity: 0.8,
-          blending: THREE.AdditiveBlending, depthWrite: false,
-        });
-        spark = { sprite: new THREE.Sprite(mat) };
-        this.scene.add(spark.sprite);
-      }
-      spark.sprite.position.copy(position);
-      spark.sprite.visible = true;
-      spark.vx = (Math.random() - 0.5) * 3.5;
-      spark.vy = (Math.random() - 0.5) * 3.5;
-      spark.vz = (Math.random() - 0.5) * 3.5;
-      spark.age = 0;
-      spark.maxAge = 25 + Math.random() * 35;
-      spark.sprite.scale.set(2.5, 2.5, 1);
-      this.sparks.push(spark);
-    }
-  }
-
-  update() {
-    const dead = [];
-    this.sparks.forEach(s => {
-      s.age++;
-      const life = 1 - s.age / s.maxAge;
-      if (life <= 0) { dead.push(s); return; }
-      s.sprite.position.x += s.vx;
-      s.sprite.position.y += s.vy;
-      s.sprite.position.z += s.vz;
-      s.vx *= 0.95; s.vy *= 0.95; s.vz *= 0.95;
-      s.sprite.material.opacity = life * 0.7;
-      s.sprite.scale.setScalar(2 * life + 0.5);
-    });
-    dead.forEach(s => {
-      s.sprite.visible = false;
-      this.sparks.splice(this.sparks.indexOf(s), 1);
-      this.pool.push(s);
-    });
-  }
-
-  dispose() {
-    [...this.sparks, ...this.pool].forEach(s => {
-      s.sprite.material.dispose();
-      this.scene.remove(s.sprite);
-    });
-  }
-}
-
-// ═══════════════════════════════════════
-//  NEURAL VISUALIZER (orchestrator)
+//  KNOWLEDGE GRAPH (orchestrator)
 // ═══════════════════════════════════════
 
 class NeuralVisualizer {
   constructor(container) {
     this.container = container;
-    this.regions = new Map();   // tileId → { orb, state }
-    this.orbs = [];             // GlowOrb[]
-    this.conduits = [];         // EnergyConduit[]
-    this.paletteCounter = 0;
-    this.frame = 0;
-    this._totalN = 0;
-    this._totalS = 0;
-
-    this.params = { ...VIS_STATES.idle };
-    this.target = { ...VIS_STATES.idle };
-    this.currentState = 'idle';
-    this._eventEnergy = 0;
+    this.nodes = new Map();      // nodeId → GraphNode
+    this.edges = [];             // GraphEdge[]
+    this.edgeSet = new Set();    // "sourceId→targetId" dedup
+    this.sessionNodes = new Map(); // tileId → session GraphNode
+    this.lastToolNode = new Map(); // tileId → last tool node id (for chaining edges)
     this.welcomeDismissed = false;
 
     this.initScene();
     this.dust = new DustField(this.scene);
-    this.sparks = new SparkPool(this.scene);
 
     this.animate = this.animate.bind(this);
     requestAnimationFrame(this.animate);
-
     setTimeout(() => this.dismissWelcome(), 4000);
   }
 
@@ -429,10 +246,10 @@ class NeuralVisualizer {
     const h = this.container.clientHeight;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x020308, 0.0004);
+    this.scene.fog = new THREE.FogExp2(0x020308, 0.0006);
 
     this.camera = new THREE.PerspectiveCamera(50, w / h, 1, 3000);
-    this.camera.position.set(0, 10, 160);
+    this.camera.position.set(0, 10, 200);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setSize(w, h);
@@ -452,10 +269,10 @@ class NeuralVisualizer {
     };
     addEventListener('resize', this._onResize);
 
-    // Camera
+    // Camera orbit
     this.camTheta = 0;
     this.camPhi = Math.PI * 0.47;
-    this.camDist = 160;
+    this.camDist = 200;
     this.dragging = false;
     this.dragStart = { x: 0, y: 0 };
     this.dragTheta = 0;
@@ -475,76 +292,55 @@ class NeuralVisualizer {
     });
     addEventListener('mouseup', () => { this.dragging = false; });
     canvas.addEventListener('wheel', e => {
-      this.camDist = Math.max(80, Math.min(400, this.camDist + e.deltaY * 0.5));
-    });
-    canvas.addEventListener('click', e => {
-      if (Math.abs(e.clientX - this.dragStart.x) > 5 || Math.abs(e.clientY - this.dragStart.y) > 5) return;
-      this.stimulate();
+      this.camDist = Math.max(80, Math.min(500, this.camDist + e.deltaY * 0.5));
     });
   }
 
-  // ── Public API ────────────────────────
+  // ── Public API (same interface as old NeuralVisualizer) ──
 
   addRegion(tileId) {
-    if (this.regions.has(tileId)) return;
-    if (this.orbs.length >= 6) return;
-
-    const positions = this.getOrbPositions(this.orbs.length + 1);
-    const colorHex = HUB_COLORS[this.paletteCounter % HUB_COLORS.length];
-    this.paletteCounter++;
-
-    const orb = new GlowOrb(this.scene, positions[positions.length - 1], colorHex, this.orbs.length);
-    this.orbs.push(orb);
-    this.regions.set(tileId, { orb, state: 'idle' });
-    this.repositionOrbs();
-    this.rebuildConduits();
-    this.updateTags();
+    const nodeId = `session-${tileId}`;
+    const node = new GraphNode(this.scene, nodeId, 'session', `Session`);
+    node.pos.set(0, 0, 0);
+    node.pinned = true;
+    this.nodes.set(nodeId, node);
+    this.sessionNodes.set(tileId, node);
+    this.updateHUD();
   }
 
   removeRegion(tileId) {
-    const region = this.regions.get(tileId);
-    if (!region) return;
-    const idx = this.orbs.indexOf(region.orb);
-    if (idx !== -1) {
-      this.orbs.splice(idx, 1);
-      region.orb.destroy();
+    const sessionNode = this.sessionNodes.get(tileId);
+    if (!sessionNode) return;
+
+    // Remove all nodes and edges connected to this session
+    const toRemove = [];
+    for (const [id] of this.nodes) {
+      if (id.startsWith(`session-${tileId}`) || id.startsWith(`${tileId}-`)) {
+        toRemove.push(id);
+      }
     }
-    this.regions.delete(tileId);
-    this.repositionOrbs();
-    this.rebuildConduits();
-    this.updateTags();
-    this.resolveGlobalState();
-  }
-
-  setRegionState(tileId, dashboardStatus) {
-    const region = this.regions.get(tileId);
-    if (!region) return;
-    region.state = STATUS_TO_VIS[dashboardStatus] || 'idle';
-    this.resolveGlobalState();
-  }
-
-  stimulate(tileId) {
-    let orb;
-    if (tileId) {
-      const region = this.regions.get(tileId);
-      if (region) orb = region.orb;
-    }
-    if (!orb && this.orbs.length > 0) {
-      orb = this.orbs[Math.floor(Math.random() * this.orbs.length)];
-    }
-    if (!orb) return;
-
-    this.sparks.burst(orb.group.position, 18, orb.color);
-    this._eventEnergy = Math.min(1, this._eventEnergy + 0.3);
-
-    // Fire conduits connected to this orb
-    this.conduits.forEach(c => {
-      if (c.orbA === orb || c.orbB === orb) c.fire(this.params.intensity);
+    toRemove.forEach(id => {
+      const node = this.nodes.get(id);
+      if (node) node.destroy();
+      this.nodes.delete(id);
     });
+
+    this.edges = this.edges.filter(e => {
+      const keep = !toRemove.includes(e.source.id) && !toRemove.includes(e.target.id);
+      if (!keep) e.destroy();
+      return keep;
+    });
+    this.edgeSet = new Set(this.edges.map(e => `${e.source.id}→${e.target.id}`));
+
+    this.sessionNodes.delete(tileId);
+    this.lastToolNode.delete(tileId);
+    this.updateHUD();
   }
 
-  getStats() {
-    return { neurons: this._totalN, synapses: this._totalS, regions: this.orbs.length };
+  setRegionState(tileId, status) {
+    const node = this.sessionNodes.get(tileId);
+    if (!node) return;
+    if (status === 'running') node.pulse();
   }
 
   dismissWelcome() {
@@ -554,174 +350,158 @@ class NeuralVisualizer {
     if (el) el.classList.add('hidden');
   }
 
-  setWaveMode() {} // No-op for backward compat
+  setWaveMode() {} // backward compat no-op
 
-  // ── Event-driven reactivity ──────────
+  // ── Event handlers (called from block renderer via app.js) ──
 
-  onToolUse(tileId, toolName) {
-    const region = this.regions.get(tileId);
-    if (!region) return;
-    this.sparks.burst(region.orb.group.position, 15, region.orb.color);
-    this.conduits.forEach(c => {
-      if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.7);
-    });
-    this._eventEnergy = Math.min(1, this._eventEnergy + 0.25);
+  onToolUse(tileId, toolName, input) {
+    const sessionNode = this.sessionNodes.get(tileId);
+    if (!sessionNode) return;
+
+    let nodeId, nodeType, label;
+
+    if (['Read', 'Edit', 'Write'].includes(toolName)) {
+      const path = input?.file_path || 'unknown';
+      const basename = path.split('/').pop();
+      nodeId = `${tileId}-file-${path}`;
+      nodeType = toolName === 'Read' ? 'read' : 'edit';
+      label = basename;
+    } else if (['Grep', 'Glob'].includes(toolName)) {
+      const pattern = input?.pattern || '?';
+      nodeId = `${tileId}-search-${pattern}`;
+      nodeType = 'search';
+      label = pattern.length > 20 ? pattern.slice(0, 18) + '…' : pattern;
+    } else if (toolName === 'Bash') {
+      const cmd = (input?.command || '').split(' ').slice(0, 3).join(' ');
+      nodeId = `${tileId}-cmd-${cmd}`;
+      nodeType = 'command';
+      label = cmd.length > 20 ? cmd.slice(0, 18) + '…' : cmd;
+    } else {
+      nodeId = `${tileId}-tool-${toolName}-${Date.now()}`;
+      nodeType = 'generic';
+      label = toolName;
+    }
+
+    // Create or update node
+    let node = this.nodes.get(nodeId);
+    if (!node) {
+      node = new GraphNode(this.scene, nodeId, nodeType, label);
+      // Position near session node with jitter
+      node.pos.set(
+        sessionNode.pos.x + (Math.random() - 0.5) * 120,
+        sessionNode.pos.y + (Math.random() - 0.5) * 80,
+        sessionNode.pos.z + (Math.random() - 0.5) * 60
+      );
+      this.nodes.set(nodeId, node);
+    }
+    node.pulse();
+
+    // Edge: session → this node
+    this.ensureEdge(sessionNode, node);
+
+    // Edge: previous tool → this tool (chain)
+    const prevNodeId = this.lastToolNode.get(tileId);
+    if (prevNodeId && prevNodeId !== nodeId) {
+      const prevNode = this.nodes.get(prevNodeId);
+      if (prevNode) this.ensureEdge(prevNode, node);
+    }
+    this.lastToolNode.set(tileId, nodeId);
+
+    this.updateHUD();
   }
 
   onTextDelta(tileId, length) {
-    this._eventEnergy = Math.min(1, this._eventEnergy + 0.04);
-    if (Math.random() < 0.08) {
-      const region = this.regions.get(tileId);
-      if (region) {
-        this.conduits.forEach(c => {
-          if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.3);
-        });
+    const node = this.sessionNodes.get(tileId);
+    if (node) node.energy = Math.min(1, node.energy + 0.02);
+  }
+
+  onToolResult(tileId, success, toolName, input) {
+    // Pulse the relevant node
+    const lastId = this.lastToolNode.get(tileId);
+    if (lastId) {
+      const node = this.nodes.get(lastId);
+      if (node) node.pulse();
+    }
+  }
+
+  // ── Internal ──
+
+  ensureEdge(source, target) {
+    const key = `${source.id}→${target.id}`;
+    const reverseKey = `${target.id}→${source.id}`;
+    if (this.edgeSet.has(key) || this.edgeSet.has(reverseKey)) {
+      // Strengthen existing edge
+      const existing = this.edges.find(e =>
+        (e.source === source && e.target === target) ||
+        (e.source === target && e.target === source)
+      );
+      if (existing) existing.strength++;
+      return;
+    }
+    const edge = new GraphEdge(this.scene, source, target);
+    this.edges.push(edge);
+    this.edgeSet.add(key);
+  }
+
+  // Force-directed layout
+  applyForces() {
+    const nodes = [...this.nodes.values()];
+    const repulsion = 800;
+    const attraction = 0.003;
+    const damping = 0.92;
+
+    // Repulsion between all nodes
+    for (let i = 0; i < nodes.length; i++) {
+      if (nodes[i].pinned) continue;
+      for (let j = i + 1; j < nodes.length; j++) {
+        const dx = nodes[i].pos.x - nodes[j].pos.x;
+        const dy = nodes[i].pos.y - nodes[j].pos.y;
+        const dz = nodes[i].pos.z - nodes[j].pos.z;
+        const distSq = dx * dx + dy * dy + dz * dz + 1;
+        const force = repulsion / distSq;
+        const fx = dx * force;
+        const fy = dy * force;
+        const fz = dz * force;
+        if (!nodes[i].pinned) { nodes[i].vel.x += fx; nodes[i].vel.y += fy; nodes[i].vel.z += fz; }
+        if (!nodes[j].pinned) { nodes[j].vel.x -= fx; nodes[j].vel.y -= fy; nodes[j].vel.z -= fz; }
       }
     }
-  }
 
-  onToolResult(tileId, success) {
-    const region = this.regions.get(tileId);
-    if (!region) return;
-    const color = success ? new THREE.Color(0x00ff88) : new THREE.Color(0xff4444);
-    this.sparks.burst(region.orb.group.position, 25, color);
-    this.conduits.forEach(c => {
-      if (c.orbA === region.orb || c.orbB === region.orb) c.fire(0.9);
-    });
-    this._eventEnergy = Math.min(1, this._eventEnergy + 0.35);
-  }
-
-  // ── Internal ──────────────────────────
-
-  getOrbPositions(count) {
-    const spread = 140;
-    const positions = [];
-    if (count === 1) {
-      positions.push(new THREE.Vector3(0, 0, 0));
-    } else if (count === 2) {
-      positions.push(new THREE.Vector3(-spread * 0.7, 0, 0));
-      positions.push(new THREE.Vector3(spread * 0.7, 0, 0));
-    } else if (count === 3) {
-      // Horizontal row — fits the wide, short viewport
-      positions.push(new THREE.Vector3(-spread, 0, 0));
-      positions.push(new THREE.Vector3(0, 0, -spread * 0.15));
-      positions.push(new THREE.Vector3(spread, 0, 0));
-    } else {
-      // Evenly spaced horizontal row with slight depth stagger
-      const totalWidth = spread * 2.2;
-      for (let i = 0; i < count; i++) {
-        const t = count === 1 ? 0 : (i / (count - 1)) - 0.5; // -0.5 to 0.5
-        const x = t * totalWidth;
-        const z = Math.sin(i * 1.8) * spread * 0.15; // slight depth stagger
-        const y = Math.cos(i * 2.1) * spread * 0.08; // tiny vertical wobble
-        positions.push(new THREE.Vector3(x, y, z));
-      }
+    // Attraction along edges
+    for (const edge of this.edges) {
+      const dx = edge.target.pos.x - edge.source.pos.x;
+      const dy = edge.target.pos.y - edge.source.pos.y;
+      const dz = edge.target.pos.z - edge.source.pos.z;
+      const fx = dx * attraction;
+      const fy = dy * attraction;
+      const fz = dz * attraction;
+      if (!edge.source.pinned) { edge.source.vel.x += fx; edge.source.vel.y += fy; edge.source.vel.z += fz; }
+      if (!edge.target.pinned) { edge.target.vel.x -= fx; edge.target.vel.y -= fy; edge.target.vel.z -= fz; }
     }
-    return positions;
-  }
 
-  repositionOrbs() {
-    const positions = this.getOrbPositions(this.orbs.length);
-    this.orbs.forEach((o, i) => {
-      if (positions[i]) o.targetPos.copy(positions[i]);
-    });
-  }
-
-  rebuildConduits() {
-    this.conduits.forEach(c => c.destroy());
-    this.conduits = [];
-    for (let i = 0; i < this.orbs.length; i++) {
-      for (let j = i + 1; j < this.orbs.length; j++) {
-        this.conduits.push(new EnergyConduit(this.scene, this.orbs[i], this.orbs[j]));
-      }
-    }
-  }
-
-  resolveGlobalState() {
-    let maxPriority = 0;
-    let maxState = 'idle';
-    for (const [, region] of this.regions) {
-      const p = STATE_PRIORITY[region.state] || 0;
-      if (p > maxPriority) { maxPriority = p; maxState = region.state; }
-    }
-    if (maxState !== this.currentState) {
-      this.currentState = maxState;
-      this.target = { ...VIS_STATES[maxState] };
-    }
-    this.updateStateHUD();
-  }
-
-  lerpParams() {
-    const boost = this._eventEnergy * 0.3;
-    for (const k in this.params) {
-      let t = this.target[k];
-      if (k === 'intensity') t = Math.min(1, t + boost);
-      if (k === 'speed') t = Math.min(2, t + boost * 0.5);
-      this.params[k] = visLerp(this.params[k], t, 0.03);
-    }
-    this._eventEnergy *= 0.97;
-  }
-
-  updateTags() {
-    const el = document.getElementById('vis-tags');
-    if (!el) return;
-    el.innerHTML = '';
-    this.orbs.forEach((o, i) => {
-      const tag = document.createElement('span');
-      tag.className = 'vis-tag';
-      tag.style.borderColor = o.hex + '55';
-      tag.style.color = o.hex;
-      tag.style.background = o.hex + '0a';
-      tag.innerHTML = `<span class="vis-tag-dot" style="background:${o.hex}"></span>Hub ${i + 1}`;
-      el.appendChild(tag);
-    });
-  }
-
-  updateStateHUD() {
-    const label = document.getElementById('vis-state');
-    const dot = document.getElementById('vis-dot');
-    if (!label) return;
-    label.textContent = this.currentState.toUpperCase();
-    const colors = { idle: '#00b4ff', thinking: '#00d4ff', processing: '#00ffff', eureka: '#ffffff' };
-    if (dot) {
-      dot.style.color = colors[this.currentState];
-      dot.style.background = colors[this.currentState];
+    // Apply velocity and damping
+    for (const node of nodes) {
+      if (node.pinned) continue;
+      node.vel.multiplyScalar(damping);
+      // Clamp velocity
+      const maxV = 3;
+      node.vel.clampLength(0, maxV);
+      node.pos.add(node.vel);
     }
   }
 
   updateHUD() {
     const nEl = document.getElementById('vis-neurons');
     const sEl = document.getElementById('vis-synapses');
-    if (nEl) nEl.textContent = this._totalN;
-    if (sEl) sEl.textContent = this.conduits.length;
-
-    const fill = document.getElementById('vis-meter-fill');
-    if (fill) {
-      const load = Math.min(1, this.params.intensity * (0.6 + this.orbs.length * 0.25));
-      const pct = Math.round(load * 100);
-      fill.style.height = pct + '%';
-      let r, g, b;
-      if (load < 0.4) {
-        r = 0; g = Math.floor(140 + load * 280); b = 255;
-      } else if (load < 0.7) {
-        const t = (load - 0.4) / 0.3;
-        r = 0; g = Math.floor(252 + t * 3); b = Math.floor(255 - t * 55);
-      } else {
-        const t = (load - 0.7) / 0.3;
-        r = Math.floor(t * 200); g = 255; b = Math.floor(200 + t * 55);
-      }
-      fill.style.background = `linear-gradient(to top, rgba(${r},${g},${b},0.25), rgba(${r},${g},${b},0.7))`;
-      fill.style.boxShadow = `0 0 ${6 + load * 16}px rgba(${r},${g},${b},${0.15 + load * 0.4})`;
-    }
+    if (nEl) nEl.textContent = this.nodes.size;
+    if (sEl) sEl.textContent = this.edges.length;
   }
 
   animate(time) {
     requestAnimationFrame(this.animate);
-    this.frame++;
-    this.lerpParams();
 
-    // Camera — slow orbit
-    if (!this.dragging) this.camTheta += 0.0003 * (1 + this.params.speed * 0.3);
+    // Camera orbit
+    if (!this.dragging) this.camTheta += 0.0002;
     this.camera.position.set(
       Math.sin(this.camTheta) * Math.sin(this.camPhi) * this.camDist,
       Math.cos(this.camPhi) * this.camDist * 0.5,
@@ -729,26 +509,22 @@ class NeuralVisualizer {
     );
     this.camera.lookAt(0, 0, 0);
 
-    // Update orbs
-    let totalN = 0;
-    this.orbs.forEach(o => { totalN += o.update(time, this.params); });
-    this._totalN = totalN;
+    // Physics
+    this.applyForces();
 
-    // Update conduits
-    this.conduits.forEach(c => c.update(time, this.params));
-
-    // Ambient conduit fires
-    if (this.conduits.length > 0 && Math.random() < this.params.fireRate * 0.8) {
-      const c = this.conduits[Math.floor(Math.random() * this.conduits.length)];
-      c.fire(this.params.intensity * 0.4);
+    // Update nodes
+    for (const node of this.nodes.values()) {
+      node.update(time);
     }
 
-    // Dust + sparks
-    this.dust.update(time, this.params);
-    this.sparks.update();
+    // Update edges
+    for (const edge of this.edges) {
+      edge.update();
+    }
+
+    // Dust
+    this.dust.update();
 
     this.renderer.render(this.scene, this.camera);
-
-    if (this.frame % 8 === 0) this.updateHUD();
   }
 }
