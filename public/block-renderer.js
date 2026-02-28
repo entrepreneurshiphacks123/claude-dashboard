@@ -76,7 +76,6 @@ class BlockRenderer {
             name: block.name,
             inputJson: '',
           };
-          this.onToolUse(block.name);
         }
         break;
       }
@@ -374,6 +373,7 @@ class BlockRenderer {
   /* ── Tool use → block routing ─────────── */
 
   renderToolUse(name, id, input) {
+    this.onToolUse(name, input);
     let block;
     switch (name) {
       case 'Read':
@@ -426,7 +426,7 @@ class BlockRenderer {
     const content = typeof result === 'string' ? result :
                     (result?.content || JSON.stringify(result));
 
-    this.onToolResult(!event.is_error);
+    this.onToolResult(!event.is_error, pending.name, pending.input);
 
     switch (pending.name) {
       case 'Read':

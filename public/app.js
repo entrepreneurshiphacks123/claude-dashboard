@@ -142,9 +142,13 @@ class ClaudeDashboard {
     const renderer = new BlockRenderer(blockContainer, {
       onStatusChange: (status) => this.setTileStatus(tile, status),
       onFilesTouchedChange: (files) => this.updateFilesStrip(tile, files),
-      onToolUse: (toolName) => { if (this.visualizer) this.visualizer.onToolUse(tileId, toolName); },
+      onToolUse: (toolName, input) => {
+        if (this.visualizer) this.visualizer.onToolUse(tileId, toolName, input);
+      },
       onTextDelta: (length) => { if (this.visualizer) this.visualizer.onTextDelta(tileId, length); },
-      onToolResult: (success) => { if (this.visualizer) this.visualizer.onToolResult(tileId, success); },
+      onToolResult: (success, toolName, input) => {
+        if (this.visualizer) this.visualizer.onToolResult(tileId, success, toolName, input);
+      },
     });
 
     // Tile data
