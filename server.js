@@ -173,9 +173,9 @@ wss.on('connection', (ws) => {
       }
 
       case 'transcribe': {
-        // msg.audio is base64 WAV data
+        // msg.audio is base64 WebM audio data
         const audioBuffer = Buffer.from(msg.audio, 'base64');
-        const tmpPath = path.join(os.tmpdir(), `whisper-${randomUUID()}.wav`);
+        const tmpPath = path.join(os.tmpdir(), `whisper-${randomUUID()}.webm`);
         writeFileSync(tmpPath, audioBuffer);
 
         let apiKey;
