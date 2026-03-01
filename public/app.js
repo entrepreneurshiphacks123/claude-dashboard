@@ -97,6 +97,9 @@ class ClaudeDashboard {
       case 'transcript':
         this.onTranscript(msg.text, msg.error);
         break;
+      case 'permission_request':
+        this.onPermissionRequest(msg);
+        break;
     }
   }
 
@@ -151,6 +154,15 @@ class ClaudeDashboard {
       onTextDelta: (length) => { if (this.visualizer) this.visualizer.onTextDelta(tileId, length); },
       onToolResult: (success, toolName, input) => {
         if (this.visualizer) this.visualizer.onToolResult(tileId, success, toolName, input);
+      },
+      onPermissionResponse: (requestId, decision) => {
+        if (this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({
+            type: 'permission_response',
+            requestId,
+            decision,
+          }));
+        }
       },
     });
 
@@ -454,6 +466,19 @@ class ClaudeDashboard {
     tile.renderer.addBlock('error', { text: message || 'Make sure "claude" is installed and in your PATH.' });
   }
 
+  onPermissionRequest(msg) {
+    const tile = this.findTileBySession(msg.id);
+    if (!tile) return;
+
+    tile.renderer.handleEvent({
+      type: 'permission_request',
+      requestId: msg.requestId,
+      toolName: msg.toolName,
+      toolInput: msg.toolInput,
+      message: msg.message,
+    });
+  }
+
   findTileBySession(sessionId) {
     for (const tile of this.tiles.values()) {
       if (tile.sessionId === sessionId) return tile;
@@ -471,6 +496,7 @@ class ClaudeDashboard {
       'status-connecting',
       'status-running',
       'status-needs-input',
+      'status-needs-permission',
       'status-idle',
       'status-exited'
     );
@@ -484,6 +510,7 @@ class ClaudeDashboard {
       connecting: 'connecting',
       running: 'running',
       'needs-input': 'needs input',
+      'needs-permission': 'permission',
       idle: 'idle',
       exited: 'exited',
     };

@@ -14,6 +14,7 @@ class BlockRenderer {
     this.onToolUse = options.onToolUse || (() => {});
     this.onTextDelta = options.onTextDelta || (() => {});
     this.onToolResult = options.onToolResult || (() => {});
+    this.onPermissionResponse = options.onPermissionResponse || (() => {});
     this.autoScroll = true;
     this.pendingToolUses = new Map(); // tool_use_id → {name, id, input, blockEl}
     this.streamBuffer = '';
@@ -40,6 +41,9 @@ class BlockRenderer {
         break;
       case 'tool_use_summary':
         this.handleToolUseSummary(event);
+        break;
+      case 'permission_request':
+        this.handlePermissionRequest(event);
         break;
       case 'result':
         this.handleResult(event);
@@ -192,6 +196,18 @@ class BlockRenderer {
     }
   }
 
+  /* ── Permission request ──────────────── */
+
+  handlePermissionRequest(event) {
+    const block = this.addBlock('permission', {
+      requestId: event.requestId,
+      toolName: event.toolName,
+      toolInput: event.toolInput,
+      message: event.message,
+    });
+    this.onStatusChange('needs-permission');
+  }
+
   /* ── Block creation ───────────────────── */
 
   addBlock(type, data) {
@@ -261,6 +277,10 @@ class BlockRenderer {
           <span class="progress-text">${this.escapeHtml(data.text)}</span>
           <span class="progress-time">${data.elapsed ? `(${data.elapsed.toFixed(1)}s)` : ''}</span>
         `;
+        break;
+
+      case 'permission':
+        this.renderPermissionBlock(el, data);
         break;
 
       case 'error':
@@ -392,6 +412,51 @@ class BlockRenderer {
     el.classList.add('compact');
     this.setupCopyButton(el, () => data.content || '');
     this.setupCompactToggle(el);
+  }
+
+  renderPermissionBlock(el, data) {
+    let detail = '';
+    if (data.toolName === 'Bash' && data.toolInput?.command) {
+      detail = `<div class="permission-command">$ ${this.escapeHtml(data.toolInput.command)}</div>`;
+    } else if (data.toolInput?.file_path) {
+      detail = `<div class="permission-path">${this.escapeHtml(data.toolInput.file_path)}</div>`;
+    }
+
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label permission-label">\u{1F6E1} Permission Required</span>
+        <span class="block-timestamp">${el.dataset.timestamp}</span>
+      </div>
+      <div class="permission-body">
+        <div class="permission-tool">${this.escapeHtml(data.toolName)}</div>
+        ${detail}
+        ${data.message ? `<div class="permission-message">${this.escapeHtml(data.message)}</div>` : ''}
+        <div class="permission-actions">
+          <button class="permission-btn permission-allow">Allow</button>
+          <button class="permission-btn permission-deny">Deny</button>
+        </div>
+      </div>
+    `;
+
+    el.dataset.requestId = data.requestId;
+
+    el.querySelector('.permission-allow').addEventListener('click', () => {
+      this.resolvePermission(el, data.requestId, 'allow');
+    });
+
+    el.querySelector('.permission-deny').addEventListener('click', () => {
+      this.resolvePermission(el, data.requestId, 'deny');
+    });
+  }
+
+  resolvePermission(el, requestId, decision) {
+    const actions = el.querySelector('.permission-actions');
+    const allowed = decision === 'allow';
+    actions.innerHTML = `<span class="permission-resolved ${decision}">${allowed ? 'Allowed' : 'Denied'}</span>`;
+    el.classList.add('permission-resolved-block');
+    el.classList.add(allowed ? 'permission-allowed' : 'permission-denied');
+    this.onPermissionResponse(requestId, decision);
+    this.onStatusChange('running');
   }
 
   /* ── Tool use → block routing ─────────── */

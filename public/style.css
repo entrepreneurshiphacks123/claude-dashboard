@@ -604,6 +604,35 @@ body {
   opacity: 0.5;
 }
 
+.tile.status-needs-permission {
+  border-color: var(--yellow);
+}
+
+.tile.status-needs-permission:not(.active) {
+  animation: pulse-yellow 2s ease-in-out infinite;
+}
+
+@keyframes pulse-yellow {
+  0%, 100% { box-shadow: 0 0 0 1px var(--yellow), 0 0 24px rgba(210, 153, 34, 0.2); }
+  50% { box-shadow: 0 0 0 1px var(--yellow), 0 0 48px rgba(210, 153, 34, 0.4); }
+}
+
+.tile-status-badge.needs-permission {
+  background: rgba(210, 153, 34, 0.15);
+  color: var(--yellow);
+}
+
+.agent-indicator.needs-permission {
+  color: var(--yellow);
+  background: rgba(210, 153, 34, 0.1);
+}
+
+.agent-indicator.needs-permission .indicator-progress {
+  animation: progress-pulse 0.8s ease-in-out infinite;
+  background: var(--yellow);
+  width: 100%;
+}
+
 @keyframes pulse-red {
   0%, 100% { box-shadow: 0 0 0 1px var(--red), 0 0 24px rgba(248, 81, 73, 0.25); }
   50% { box-shadow: 0 0 0 1px var(--red), 0 0 48px rgba(248, 81, 73, 0.45); }
@@ -1435,6 +1464,131 @@ body {
   animation: none !important;
 }
 
+/* ── Permission block ────────────────────── */
+
+.block-permission {
+  background: rgba(210, 153, 34, 0.06);
+  border-color: rgba(210, 153, 34, 0.3);
+  border-left: 3px solid var(--yellow);
+  animation: permission-pulse 2s ease-in-out infinite;
+}
+
+.block-permission.permission-resolved-block {
+  animation: none;
+  opacity: 0.6;
+}
+
+.block-permission.permission-allowed {
+  border-left-color: var(--green);
+  background: rgba(63, 185, 80, 0.04);
+}
+
+.block-permission.permission-denied {
+  border-left-color: var(--red);
+  background: rgba(248, 81, 73, 0.04);
+}
+
+@keyframes permission-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(210, 153, 34, 0); }
+  50% { box-shadow: 0 0 12px rgba(210, 153, 34, 0.15); }
+}
+
+.permission-label {
+  color: var(--yellow) !important;
+}
+
+.permission-body {
+  padding: 4px 0;
+}
+
+.permission-tool {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.permission-command {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: var(--code-bg);
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: var(--yellow);
+  margin-bottom: 6px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.permission-path {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--blue);
+  margin-bottom: 6px;
+}
+
+.permission-message {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+
+.permission-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.permission-btn {
+  padding: 5px 16px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 1px solid;
+}
+
+.permission-allow {
+  background: rgba(63, 185, 80, 0.15);
+  border-color: rgba(63, 185, 80, 0.4);
+  color: var(--green);
+}
+
+.permission-allow:hover {
+  background: rgba(63, 185, 80, 0.3);
+  border-color: var(--green);
+}
+
+.permission-deny {
+  background: rgba(248, 81, 73, 0.1);
+  border-color: rgba(248, 81, 73, 0.3);
+  color: var(--red);
+}
+
+.permission-deny:hover {
+  background: rgba(248, 81, 73, 0.25);
+  border-color: var(--red);
+}
+
+.permission-resolved {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 4px 12px;
+  border-radius: 4px;
+}
+
+.permission-resolved.allow {
+  color: var(--green);
+  background: rgba(63, 185, 80, 0.1);
+}
+
+.permission-resolved.deny {
+  color: var(--red);
+  background: rgba(248, 81, 73, 0.1);
+}
 
 /* ── Empty state ────────────────────────── */
 
