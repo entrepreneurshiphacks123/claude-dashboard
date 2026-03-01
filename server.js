@@ -14,6 +14,59 @@ const wss = new WebSocketServer({ server });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
+app.use(express.json());
+
+// Pending permission requests: requestId → {res, sessionId, timer}
+const pendingPermissions = new Map();
+let permissionCounter = 0;
+
+app.post('/api/permission', (req, res) => {
+  const { session_id, tool_name, tool_input, message } = req.body;
+  permissionCounter++;
+  const requestId = `perm-${permissionCounter}`;
+
+  // Find the WebSocket client that owns this session
+  let targetWs = null;
+  let targetSessionId = null;
+  for (const [id, session] of sessions) {
+    if (session.sessionId === session_id || id === session_id) {
+      targetWs = session.ws;
+      targetSessionId = id;
+      break;
+    }
+  }
+
+  if (!targetWs || targetWs.readyState !== 1) {
+    return res.json({ behavior: 'deny', message: 'No active dashboard session found' });
+  }
+
+  // 5-minute timeout auto-deny
+  const timer = setTimeout(() => {
+    if (pendingPermissions.has(requestId)) {
+      pendingPermissions.delete(requestId);
+      res.json({ behavior: 'deny', message: 'Permission request timed out' });
+    }
+  }, 5 * 60 * 1000);
+
+  pendingPermissions.set(requestId, { res, sessionId: targetSessionId, timer });
+
+  // Forward to frontend
+  try {
+    targetWs.send(JSON.stringify({
+      type: 'permission_request',
+      id: targetSessionId,
+      requestId,
+      toolName: tool_name,
+      toolInput: tool_input,
+      message,
+    }));
+  } catch {
+    clearTimeout(timer);
+    pendingPermissions.delete(requestId);
+    res.json({ behavior: 'deny', message: 'Failed to reach dashboard frontend' });
+  }
+});
+
 const sessions = new Map();
 let sessionCounter = 0;
 
@@ -220,11 +273,30 @@ wss.on('connection', (ws) => {
         }
         break;
       }
+
+      case 'permission_response': {
+        const pending = pendingPermissions.get(msg.requestId);
+        if (pending) {
+          clearTimeout(pending.timer);
+          pendingPermissions.delete(msg.requestId);
+          pending.res.json({ behavior: msg.decision });
+        }
+        break;
+      }
     }
   });
 
   ws.on('close', () => {
     console.log('Client disconnected — cleaning up sessions');
+    // Auto-deny pending permissions for disconnecting client
+    for (const [requestId, pending] of pendingPermissions) {
+      const ownsSession = [...sessions.entries()].some(([id, s]) => s.ws === ws && id === pending.sessionId);
+      if (ownsSession) {
+        clearTimeout(pending.timer);
+        pendingPermissions.delete(requestId);
+        try { pending.res.json({ behavior: 'deny', message: 'Client disconnected' }); } catch {}
+      }
+    }
     const toClean = [...sessions.entries()].filter(([, s]) => s.ws === ws);
     for (const [id, session] of toClean) {
       destroySession(id, session);
