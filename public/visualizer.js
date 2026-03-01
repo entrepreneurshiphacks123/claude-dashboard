@@ -56,8 +56,12 @@ class NeuralVisualizer {
 
     // Animation
     this._raf = null;
+    this._dirty = false;
+    this._burstFrames = 0;
+    this._lastIdleRender = 0;
+    this._idleTimer = null;
     this._animate = this._animate.bind(this);
-    this._animate();
+    this._scheduleFrame();
 
     // Auto-dismiss welcome
     setTimeout(() => this.dismissWelcome(), 4000);
@@ -89,6 +93,7 @@ class NeuralVisualizer {
     const count = this.regions.size;
     this._ensureNode(nodeId, 'session', `Session ${count}`, tileId);
     this._touchNode(nodeId);
+    this._markDirty();
   }
 
   removeRegion(tileId) {
@@ -96,6 +101,7 @@ class NeuralVisualizer {
     this.regions.delete(tileId);
     this._removeNodesForTile(tileId);
     this._resolveGlobalState();
+    this._markDirty();
   }
 
   setRegionState(tileId, dashboardStatus) {
@@ -103,12 +109,14 @@ class NeuralVisualizer {
     if (!region) return;
     region.state = STATUS_TO_STATE[dashboardStatus] || 'idle';
     this._resolveGlobalState();
+    this._markDirty();
   }
 
   stimulate(tileId) {
     const nodeId = tileId ? `session:${tileId}` : null;
     if (nodeId && this.nodes.has(nodeId)) {
       this._touchNode(nodeId);
+      this._markDirty();
     }
   }
 
@@ -174,6 +182,7 @@ class NeuralVisualizer {
       this._ensureEdge(sessionNodeId, nodeId);
       this._touchNode(nodeId);
     }
+    this._markDirty();
   }
 
   onTextDelta(tileId, length) {
@@ -182,6 +191,14 @@ class NeuralVisualizer {
     const sessionNodeId = `session:${tileId}`;
     const node = this.nodes.get(sessionNodeId);
     if (node) node.lastActive = Date.now();
+
+    // Minimal burst for text deltas (frequent, low-impact)
+    this._burstFrames = Math.max(this._burstFrames, 5);
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+    this._scheduleFrame();
   }
 
   onToolResult(tileId, success, toolName, input) {
@@ -199,6 +216,7 @@ class NeuralVisualizer {
         this._touchNode(fileNodeId);
       }
     }
+    this._markDirty();
   }
 
   // ── Node/edge management ──────────────
@@ -474,9 +492,35 @@ class NeuralVisualizer {
 
   // ── Animation loop ────────────────────
 
-  _animate() {
-    this._raf = requestAnimationFrame(this._animate);
-    this._runForces();
-    this._draw();
+  _animate(now) {
+    this._raf = null;
+
+    if (this._burstFrames > 0) {
+      this._runForces();
+      this._draw();
+      this._burstFrames--;
+      this._scheduleFrame();
+    } else {
+      if (!now || now - this._lastIdleRender > 2000) {
+        this._draw();
+        this._lastIdleRender = now || Date.now();
+      }
+      this._idleTimer = setTimeout(() => this._scheduleFrame(), 2000);
+    }
+  }
+
+  _scheduleFrame() {
+    if (!this._raf) {
+      this._raf = requestAnimationFrame(this._animate);
+    }
+  }
+
+  _markDirty() {
+    this._burstFrames = 60;
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+    this._scheduleFrame();
   }
 }
