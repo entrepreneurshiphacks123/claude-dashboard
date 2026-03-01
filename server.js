@@ -129,6 +129,7 @@ wss.on('connection', (ws) => {
             env: {
               ...process.env,
               CLAUDECODE: undefined, // Unset nesting protection
+              CLAUDE_DASHBOARD_PORT: String(PORT), // Signal to permission hook
               PATH: `${os.homedir()}/.local/bin:${process.env.PATH}`,
             },
             stdio: ['pipe', 'pipe', 'pipe'],
