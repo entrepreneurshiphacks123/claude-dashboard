@@ -71,14 +71,6 @@ body {
   z-index: 1;
 }
 
-.vis-vignette {
-  background: radial-gradient(ellipse at center, transparent 30%, rgba(2,3,8,0.85) 100%);
-}
-
-.vis-scanlines {
-  background: repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.04) 1px, rgba(0,0,0,0.04) 2px);
-  opacity: 0.5;
-}
 
 /* ── Welcome sequence ──────────────────── */
 
@@ -96,22 +88,18 @@ body {
 }
 
 .vis-welcome-text {
-  font-family: 'Oxanium', sans-serif;
-  font-weight: 200;
-  font-size: 28px;
-  letter-spacing: 8px;
-  color: rgba(130, 200, 255, 0.9);
-  text-shadow: 0 0 30px rgba(88, 166, 255, 0.6), 0 0 60px rgba(88, 166, 255, 0.3);
-  animation: vis-welcome-in 2s ease-out forwards, vis-welcome-out 1s ease-in 3s forwards;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 300;
+  font-size: 14px;
+  letter-spacing: 3px;
+  color: rgba(130, 200, 255, 0.5);
+  animation: vis-welcome-fade 4s ease-in-out forwards;
 }
 
-@keyframes vis-welcome-in {
-  0% { opacity: 0; letter-spacing: 20px; filter: blur(8px); }
-  100% { opacity: 1; letter-spacing: 8px; filter: blur(0); }
-}
-
-@keyframes vis-welcome-out {
-  0% { opacity: 1; }
+@keyframes vis-welcome-fade {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  70% { opacity: 1; }
   100% { opacity: 0; }
 }
 
@@ -247,7 +235,7 @@ body {
 }
 
 #mic-btn.listening .mic-icon {
-  animation: mic-pulse 1s ease-in-out infinite;
+  color: var(--red);
 }
 
 .mic-icon {
@@ -255,10 +243,6 @@ body {
   line-height: 1;
 }
 
-@keyframes mic-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
 
 /* ── Settings button ───────────────────── */
 
@@ -417,16 +401,14 @@ body {
   width: 30%;
   background: var(--blue);
   border-radius: 2px;
-  animation: progress-idle 2s ease-in-out infinite;
 }
 
 .agent-indicator.running .indicator-progress {
-  animation: progress-running 1s ease-in-out infinite;
+  width: 60%;
   background: var(--blue);
 }
 
 .agent-indicator.needs-input .indicator-progress {
-  animation: progress-pulse 0.8s ease-in-out infinite;
   background: var(--red);
   width: 100%;
 }
@@ -446,20 +428,6 @@ body {
   background: var(--green);
 }
 
-@keyframes progress-running {
-  0% { left: -30%; }
-  100% { left: 100%; }
-}
-
-@keyframes progress-idle {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 0.6; }
-}
-
-@keyframes progress-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
 
 /* ── Grid ───────────────────────────────── */
 
@@ -497,8 +465,7 @@ body {
 
 .tile.status-needs-input:not(.active) {
   border-color: var(--red);
-  box-shadow: 0 0 0 1px var(--red), 0 0 24px rgba(248, 81, 73, 0.25);
-  animation: pulse-red 2s ease-in-out infinite;
+  box-shadow: 0 0 0 1px var(--red), 0 0 12px rgba(248, 81, 73, 0.15);
 }
 
 .tile.status-needs-input.active {
@@ -511,7 +478,7 @@ body {
 }
 
 .tile.status-running:not(.active) {
-  animation: pulse-blue 3s ease-in-out infinite;
+  box-shadow: 0 0 8px rgba(88, 166, 255, 0.1);
 }
 
 .tile.status-idle {
@@ -528,13 +495,9 @@ body {
 }
 
 .tile.status-needs-permission:not(.active) {
-  animation: pulse-yellow 2s ease-in-out infinite;
+  box-shadow: 0 0 0 1px var(--yellow), 0 0 12px rgba(210, 153, 34, 0.15);
 }
 
-@keyframes pulse-yellow {
-  0%, 100% { box-shadow: 0 0 0 1px var(--yellow), 0 0 24px rgba(210, 153, 34, 0.2); }
-  50% { box-shadow: 0 0 0 1px var(--yellow), 0 0 48px rgba(210, 153, 34, 0.4); }
-}
 
 .tile-status-badge.needs-permission {
   background: rgba(210, 153, 34, 0.15);
@@ -547,20 +510,10 @@ body {
 }
 
 .agent-indicator.needs-permission .indicator-progress {
-  animation: progress-pulse 0.8s ease-in-out infinite;
   background: var(--yellow);
   width: 100%;
 }
 
-@keyframes pulse-red {
-  0%, 100% { box-shadow: 0 0 0 1px var(--red), 0 0 24px rgba(248, 81, 73, 0.25); }
-  50% { box-shadow: 0 0 0 1px var(--red), 0 0 48px rgba(248, 81, 73, 0.45); }
-}
-
-@keyframes pulse-blue {
-  0%, 100% { box-shadow: 0 0 12px rgba(88, 166, 255, 0.1); }
-  50% { box-shadow: 0 0 24px rgba(88, 166, 255, 0.25); }
-}
 
 /* ── Tile header ────────────────────────── */
 
@@ -1069,7 +1022,7 @@ body {
 
 .progress-spinner {
   display: inline-block;
-  animation: spin 1.5s linear infinite;
+  animation: spin 3s linear infinite;
 }
 
 @keyframes spin {
@@ -1389,7 +1342,6 @@ body {
   background: rgba(210, 153, 34, 0.06);
   border-color: rgba(210, 153, 34, 0.3);
   border-left: 3px solid var(--yellow);
-  animation: permission-pulse 2s ease-in-out infinite;
 }
 
 .block-permission.permission-resolved-block {
@@ -1407,10 +1359,6 @@ body {
   background: rgba(248, 81, 73, 0.04);
 }
 
-@keyframes permission-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(210, 153, 34, 0); }
-  50% { box-shadow: 0 0 12px rgba(210, 153, 34, 0.15); }
-}
 
 .permission-label {
   color: var(--yellow) !important;
