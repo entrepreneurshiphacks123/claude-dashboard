@@ -92,26 +92,26 @@ class GlowOrb {
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.core = new THREE.Sprite(this.coreMat);
-    this.core.scale.set(80, 80, 1);
+    this.core.scale.set(110, 110, 1);
     this.group.add(this.core);
 
     // ── Mid aura — softer ring ──
     const midColor = new THREE.Color(colorHex).lerp(new THREE.Color(0xffffff), 0.25);
     this.midMat = new THREE.SpriteMaterial({
-      map: GLOW_TEX, color: midColor, transparent: true, opacity: 0.25,
+      map: GLOW_TEX, color: midColor, transparent: true, opacity: 0.3,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.mid = new THREE.Sprite(this.midMat);
-    this.mid.scale.set(160, 160, 1);
+    this.mid.scale.set(220, 220, 1);
     this.group.add(this.mid);
 
     // ── Outer aura — very large, visible glow ──
     this.auraMat = new THREE.SpriteMaterial({
-      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.1,
+      map: GLOW_TEX, color: this.color, transparent: true, opacity: 0.12,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.aura = new THREE.Sprite(this.auraMat);
-    this.aura.scale.set(280, 280, 1);
+    this.aura.scale.set(360, 360, 1);
     this.group.add(this.aura);
 
     // ── Particle cloud — drifting points around the orb ──
@@ -123,7 +123,7 @@ class GlowOrb {
       // Distribute in a sphere around center
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-      const r = 20 + Math.random() * 55;
+      const r = 25 + Math.random() * 70;
       cloudPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
       cloudPos[i * 3 + 1] = Math.sin(phi) * Math.sin(theta) * r;
       cloudPos[i * 3 + 2] = Math.cos(phi) * r;
@@ -155,18 +155,18 @@ class GlowOrb {
     const pulse = breath + heartbeat;
 
     // ── Core — big and bright ──
-    const coreSize = (70 + params.intensity * 40) * params.coreScale * pulse;
+    const coreSize = (95 + params.intensity * 55) * params.coreScale * pulse;
     this.core.scale.set(coreSize, coreSize, 1);
-    this.coreMat.opacity = 0.5 + params.glow * 0.35 + heartbeat * 0.2;
+    this.coreMat.opacity = 0.55 + params.glow * 0.35 + heartbeat * 0.2;
 
     // ── Mid aura ──
-    const midSize = coreSize * 2.2;
+    const midSize = coreSize * 2.3;
     this.mid.scale.set(midSize, midSize, 1);
-    this.midMat.opacity = 0.15 + params.glow * 0.2 + heartbeat * 0.1;
+    this.midMat.opacity = 0.2 + params.glow * 0.25 + heartbeat * 0.1;
 
     // ── Outer aura — slow swell ──
     const outerPulse = Math.sin(time * 0.0008 + this.breatheOffset * 2) * 0.15 + 0.85;
-    const auraSize = (220 + params.intensity * 120) * outerPulse;
+    const auraSize = (300 + params.intensity * 140) * outerPulse;
     this.aura.scale.set(auraSize, auraSize, 1);
     this.auraMat.opacity = 0.07 + params.intensity * 0.1 + heartbeat * 0.04;
 
@@ -202,8 +202,8 @@ class GlowOrb {
       this.cloudVelocities[i * 3 + 2] *= 0.97;
     }
     this.cloud.geometry.attributes.position.needsUpdate = true;
-    this.cloudMat.opacity = 0.4 + params.glow * 0.5;
-    this.cloudMat.size = 3 + params.intensity * 3.5;
+    this.cloudMat.opacity = 0.5 + params.glow * 0.5;
+    this.cloudMat.size = 4 + params.intensity * 4.5;
 
     return this.cloudCount;
   }
@@ -431,8 +431,8 @@ class NeuralVisualizer {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x020308, 0.0004);
 
-    this.camera = new THREE.PerspectiveCamera(50, w / h, 1, 3000);
-    this.camera.position.set(0, 10, 160);
+    this.camera = new THREE.PerspectiveCamera(55, w / h, 1, 3000);
+    this.camera.position.set(0, 8, 100);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setSize(w, h);
@@ -455,7 +455,7 @@ class NeuralVisualizer {
     // Camera
     this.camTheta = 0;
     this.camPhi = Math.PI * 0.47;
-    this.camDist = 160;
+    this.camDist = 100;
     this.dragging = false;
     this.dragStart = { x: 0, y: 0 };
     this.dragTheta = 0;
@@ -475,7 +475,7 @@ class NeuralVisualizer {
     });
     addEventListener('mouseup', () => { this.dragging = false; });
     canvas.addEventListener('wheel', e => {
-      this.camDist = Math.max(80, Math.min(400, this.camDist + e.deltaY * 0.5));
+      this.camDist = Math.max(50, Math.min(300, this.camDist + e.deltaY * 0.5));
     });
     canvas.addEventListener('click', e => {
       if (Math.abs(e.clientX - this.dragStart.x) > 5 || Math.abs(e.clientY - this.dragStart.y) > 5) return;
@@ -594,7 +594,7 @@ class NeuralVisualizer {
   // ── Internal ──────────────────────────
 
   getOrbPositions(count) {
-    const spread = 140;
+    const spread = 90;
     const positions = [];
     if (count === 1) {
       positions.push(new THREE.Vector3(0, 0, 0));
