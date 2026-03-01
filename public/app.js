@@ -541,11 +541,14 @@ class ClaudeDashboard {
 
   updatePageTitle() {
     let needsInput = 0;
+    let needsPermission = 0;
     for (const tile of this.tiles.values()) {
       if (tile.status === 'needs-input') needsInput++;
+      if (tile.status === 'needs-permission') needsPermission++;
     }
-    if (needsInput > 0) {
-      document.title = `(${needsInput}) Claude Dashboard`;
+    const total = needsInput + needsPermission;
+    if (total > 0) {
+      document.title = `(${total}) Claude Dashboard`;
     } else {
       document.title = 'Claude Dashboard';
     }

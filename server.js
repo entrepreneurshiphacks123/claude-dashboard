@@ -13,13 +13,27 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 app.use(express.static(path.join(__dirname, 'public')));
-
 app.use(express.json());
 
 // Pending permission requests: requestId → {res, sessionId, timer}
 const pendingPermissions = new Map();
 let permissionCounter = 0;
 
+const sessions = new Map();
+let sessionCounter = 0;
+
+// Resolve claude binary — may not be in default node PATH
+const { execSync } = require('child_process');
+let claudePath = 'claude';
+try {
+  // Use login shell to find claude in user's actual PATH
+  claudePath = execSync('zsh -lc "which claude"', { encoding: 'utf8' }).trim();
+  console.log(`  Claude binary: ${claudePath}`);
+} catch (_) {
+  console.warn('  Warning: could not locate claude binary, using "claude"');
+}
+
+// Permission endpoint — receives POSTs from hook script, holds response until user decides
 app.post('/api/permission', (req, res) => {
   const { session_id, tool_name, tool_input, message } = req.body;
   permissionCounter++;
@@ -67,21 +81,16 @@ app.post('/api/permission', (req, res) => {
   }
 });
 
-const sessions = new Map();
-let sessionCounter = 0;
-
-// Resolve claude binary — may not be in default node PATH
-const { execSync } = require('child_process');
-let claudePath = 'claude';
-try {
-  // Use login shell to find claude in user's actual PATH
-  claudePath = execSync('zsh -lc "which claude"', { encoding: 'utf8' }).trim();
-  console.log(`  Claude binary: ${claudePath}`);
-} catch (_) {
-  console.warn('  Warning: could not locate claude binary, using "claude"');
-}
-
 function destroySession(id, session) {
+  // Auto-deny any pending permissions for this session
+  for (const [requestId, pending] of pendingPermissions) {
+    if (pending.sessionId === id) {
+      clearTimeout(pending.timer);
+      pendingPermissions.delete(requestId);
+      try { pending.res.json({ behavior: 'deny', message: 'Session closed' }); } catch {}
+    }
+  }
+
   session.child.kill('SIGTERM');
   const killTimer = setTimeout(() => {
     try { session.child.kill('SIGKILL'); } catch (_) {}
@@ -181,6 +190,14 @@ wss.on('connection', (ws) => {
           });
 
           child.on('exit', (code) => {
+            // Auto-deny any pending permissions for this session
+            for (const [requestId, pending] of pendingPermissions) {
+              if (pending.sessionId === id) {
+                clearTimeout(pending.timer);
+                pendingPermissions.delete(requestId);
+                try { pending.res.json({ behavior: 'deny', message: 'Session exited' }); } catch {}
+              }
+            }
             try {
               ws.send(JSON.stringify({ type: 'exit', id, exitCode: code }));
             } catch (e) {}
@@ -266,14 +283,6 @@ wss.on('connection', (ws) => {
         break;
       }
 
-      case 'close': {
-        const session = sessions.get(msg.id);
-        if (session) {
-          destroySession(msg.id, session);
-        }
-        break;
-      }
-
       case 'permission_response': {
         const pending = pendingPermissions.get(msg.requestId);
         if (pending) {
@@ -283,11 +292,20 @@ wss.on('connection', (ws) => {
         }
         break;
       }
+
+      case 'close': {
+        const session = sessions.get(msg.id);
+        if (session) {
+          destroySession(msg.id, session);
+        }
+        break;
+      }
     }
   });
 
   ws.on('close', () => {
     console.log('Client disconnected — cleaning up sessions');
+
     // Auto-deny pending permissions for disconnecting client
     for (const [requestId, pending] of pendingPermissions) {
       const ownsSession = [...sessions.entries()].some(([id, s]) => s.ws === ws && id === pending.sessionId);
@@ -297,6 +315,7 @@ wss.on('connection', (ws) => {
         try { pending.res.json({ behavior: 'deny', message: 'Client disconnected' }); } catch {}
       }
     }
+
     const toClean = [...sessions.entries()].filter(([, s]) => s.ws === ws);
     for (const [id, session] of toClean) {
       destroySession(id, session);

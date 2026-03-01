@@ -450,6 +450,8 @@ class BlockRenderer {
   }
 
   resolvePermission(el, requestId, decision) {
+    // Double-click guard
+    if (el.classList.contains('permission-resolved-block')) return;
     const actions = el.querySelector('.permission-actions');
     const allowed = decision === 'allow';
     actions.innerHTML = `<span class="permission-resolved ${decision}">${allowed ? 'Allowed' : 'Denied'}</span>`;
