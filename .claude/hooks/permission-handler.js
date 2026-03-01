@@ -4,7 +4,7 @@
 
 const http = require('http');
 
-const DASHBOARD_PORT = process.env.DASHBOARD_PORT || 3333;
+const DASHBOARD_PORT = process.env.CLAUDE_DASHBOARD_PORT || 3333;
 const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 function readStdin() {
