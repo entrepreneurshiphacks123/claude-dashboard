@@ -4,9 +4,7 @@ const { WebSocketServer } = require('ws');
 const { spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
-const fs = require('fs');
-const { writeFileSync, unlinkSync } = fs;
-const { randomUUID } = require('crypto');
+
 
 const app = express();
 const server = http.createServer(app);
@@ -35,7 +33,7 @@ try {
 
 // Permission endpoint — receives POSTs from hook script, holds response until user decides
 app.post('/api/permission', (req, res) => {
-  const { session_id, tool_name, tool_input, message } = req.body;
+  const { session_id, tool_name, tool_input, message, plan_content, plan_file_path } = req.body;
   permissionCounter++;
   const requestId = `perm-${permissionCounter}`;
 
@@ -73,6 +71,8 @@ app.post('/api/permission', (req, res) => {
       toolName: tool_name,
       toolInput: tool_input,
       message,
+      planContent: plan_content || null,
+      planFilePath: plan_file_path || null,
     }));
   } catch {
     clearTimeout(timer);
@@ -239,48 +239,6 @@ wss.on('connection', (ws) => {
           session.child.kill('SIGINT');
           console.log(`Session ${msg.id} interrupted`);
         }
-        break;
-      }
-
-      case 'transcribe': {
-        // msg.audio is base64 WebM audio data
-        const audioBuffer = Buffer.from(msg.audio, 'base64');
-        const tmpPath = path.join(os.tmpdir(), `whisper-${randomUUID()}.webm`);
-        writeFileSync(tmpPath, audioBuffer);
-
-        let apiKey;
-        try {
-          apiKey = fs.readFileSync(path.join(os.homedir(), '.env.openai'), 'utf8')
-            .split('\n').find(l => l.startsWith('OPENAI_API_KEY='))
-            ?.split('=')[1]?.trim();
-        } catch (_) {}
-
-        if (!apiKey) {
-          ws.send(JSON.stringify({ type: 'transcript', text: '', error: 'No OpenAI API key found in ~/.env.openai' }));
-          try { unlinkSync(tmpPath); } catch (_) {}
-          break;
-        }
-
-        const { exec } = require('child_process');
-        exec(`curl -s https://api.openai.com/v1/audio/transcriptions \
-      -H "Authorization: Bearer ${apiKey}" \
-      -F "file=@${tmpPath}" \
-      -F "model=whisper-1"`,
-          { timeout: 30000 },
-          (err, stdout) => {
-            try { unlinkSync(tmpPath); } catch (_) {}
-            if (err) {
-              ws.send(JSON.stringify({ type: 'transcript', text: '', error: err.message }));
-              return;
-            }
-            try {
-              const parsed = JSON.parse(stdout);
-              ws.send(JSON.stringify({ type: 'transcript', text: parsed.text || '' }));
-            } catch (e) {
-              ws.send(JSON.stringify({ type: 'transcript', text: '', error: 'Invalid API response' }));
-            }
-          }
-        );
         break;
       }
 

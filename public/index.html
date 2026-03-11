@@ -20,18 +20,10 @@
       <span class="shortcut-hint"><kbd>Tab</kbd> switch</span>
       <span class="shortcut-hint"><kbd>&#8984;1-9</kbd> jump</span>
       <span class="shortcut-hint"><kbd>&#8984;W</kbd> close</span>
-      <span class="shortcut-hint"><kbd>&#8679; hold</kbd> mic</span>
     </div>
     <div class="toolbar-right">
       <button id="export-btn" title="Export active session as markdown">
         <span class="export-icon">&#8599;</span>
-      </button>
-      <button id="settings-btn" title="Audio settings">
-        <span class="settings-icon">&#9881;</span>
-      </button>
-      <button id="mic-btn" title="Voice input (sends to active session)">
-        <span class="mic-icon">&#9679;</span>
-        <span class="mic-label">mic</span>
       </button>
       <span id="session-count">0 sessions</span>
     </div>
@@ -52,36 +44,6 @@
   <div id="footer">
     <div id="agent-indicators"></div>
   </div>
-  <div id="transcript-toast">
-    <div class="toast-label">listening</div>
-    <div class="toast-text"></div>
-  </div>
-  <div id="settings-modal" class="modal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <span class="modal-title">Audio Settings</span>
-        <button class="modal-close">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="setting-row">
-          <label for="primary-mic">Primary Microphone</label>
-          <select id="primary-mic">
-            <option value="">System Default</option>
-          </select>
-        </div>
-        <div class="setting-row">
-          <label for="fallback-mic">Fallback Microphone</label>
-          <select id="fallback-mic">
-            <option value="">None</option>
-          </select>
-        </div>
-        <div class="setting-hint">
-          If primary mic is unavailable, fallback will be used automatically.
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js"></script>
