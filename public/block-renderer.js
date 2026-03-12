@@ -204,6 +204,8 @@ class BlockRenderer {
       toolName: event.toolName,
       toolInput: event.toolInput,
       message: event.message,
+      planContent: event.planContent || null,
+      planFilePath: event.planFilePath || null,
     });
     this.onStatusChange('needs-permission');
   }
@@ -415,6 +417,11 @@ class BlockRenderer {
   }
 
   renderPermissionBlock(el, data) {
+    // Route ExitPlanMode to dedicated plan approval block
+    if (data.toolName === 'ExitPlanMode') {
+      return this.renderPlanApprovalBlock(el, data);
+    }
+
     let detail = '';
     if (data.toolName === 'Bash' && data.toolInput?.command) {
       detail = `<div class="permission-command">$ ${this.escapeHtml(data.toolInput.command)}</div>`;
@@ -447,6 +454,71 @@ class BlockRenderer {
     el.querySelector('.permission-deny').addEventListener('click', () => {
       this.resolvePermission(el, data.requestId, 'deny');
     });
+  }
+
+  renderPlanApprovalBlock(el, data) {
+    el.classList.add('block-plan-approval');
+
+    // Render plan markdown content
+    let planHtml = '';
+    if (data.planContent) {
+      const rawHtml = marked.parse(data.planContent);
+      planHtml = DOMPurify.sanitize(rawHtml);
+    } else {
+      planHtml = '<p style="color: var(--text-dim);">No plan content available.</p>';
+    }
+
+    const shortPath = data.planFilePath ? data.planFilePath.split('/').pop() : '';
+
+    el.innerHTML = `
+      <div class="block-header">
+        <span class="block-label plan-label">Plan Approval</span>
+        ${shortPath ? `<span class="block-meta">${this.escapeHtml(shortPath)}</span>` : ''}
+        <span class="block-timestamp">${el.dataset.timestamp}</span>
+      </div>
+      <div class="plan-body">
+        <div class="plan-content">${planHtml}</div>
+        <div class="plan-feedback-section">
+          <textarea class="plan-feedback" placeholder="Optional feedback..." rows="2"></textarea>
+        </div>
+        <div class="plan-actions">
+          <button class="plan-btn plan-approve">Approve Plan</button>
+          <button class="plan-btn plan-reject">Reject Plan</button>
+        </div>
+      </div>
+    `;
+
+    el.dataset.requestId = data.requestId;
+
+    // Highlight code blocks in rendered plan
+    el.querySelectorAll('.plan-content pre code').forEach(block => hljs.highlightElement(block));
+
+    el.querySelector('.plan-approve').addEventListener('click', () => {
+      this.resolvePlanPermission(el, data.requestId, 'allow');
+    });
+
+    el.querySelector('.plan-reject').addEventListener('click', () => {
+      this.resolvePlanPermission(el, data.requestId, 'deny');
+    });
+  }
+
+  resolvePlanPermission(el, requestId, decision) {
+    if (el.classList.contains('permission-resolved-block')) return;
+
+    const actions = el.querySelector('.plan-actions');
+    const feedback = el.querySelector('.plan-feedback')?.value?.trim() || '';
+    const allowed = decision === 'allow';
+
+    actions.innerHTML = `<span class="permission-resolved ${decision}">${allowed ? 'Approved' : 'Rejected'}${feedback ? ' (with feedback)' : ''}</span>`;
+    el.classList.add('permission-resolved-block');
+    el.classList.add(allowed ? 'plan-approved' : 'plan-rejected');
+
+    // Hide feedback textarea after resolution
+    const feedbackSection = el.querySelector('.plan-feedback-section');
+    if (feedbackSection) feedbackSection.style.display = 'none';
+
+    this.onPermissionResponse(requestId, decision);
+    this.onStatusChange('running');
   }
 
   resolvePermission(el, requestId, decision) {
